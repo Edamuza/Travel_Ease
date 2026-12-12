@@ -8,6 +8,19 @@
 import { prisma, executeWithRetry } from "../lib/prismaHelpers.js";
 import { cacheResult, buildCacheKey, invalidateCache } from "../lib/cache.js";
 import type { PaginationParams } from "../types/index.js";
+import type { BusinessStatus } from '@prisma/client';
+
+export const categoryLinks = {
+  select: { subcategory: { select: { subcategory_id: true, subcategory_name: true, main_category: true } } },
+} as const;
+
+function categoryNames(links: { subcategory: { subcategory_id: number; subcategory_name: string } | null }[]) {
+  return links.flatMap(({ subcategory }) => subcategory
+    ? [{ id: subcategory.subcategory_id, name: subcategory.subcategory_name }]
+    : []);
+}
+
+export const publicBusinessStatus = { in: ['LGU_REGISTERED', 'APPROVED'] satisfies BusinessStatus[] };
 
 // ============================================================================
 // Types / DTOs
@@ -51,7 +64,7 @@ export interface BusinessDTO {
     city: string | null;
   };
   rating: number | null;
-  status: boolean | null;
+  status: BusinessStatus;
   owner: {
     id: number;
     name: string;
@@ -64,7 +77,7 @@ export interface BusinessListItemDTO {
   name: string;
   description: string | null;
   rating: number | null;
-  status: boolean | null;
+  status: BusinessStatus;
   coverImage: string | null;
   categories: string[];
   location: {
@@ -94,7 +107,7 @@ export interface BusinessListItemDetailedDTO {
     address: string;
   };
   rating: number | null;
-  status: boolean | null;
+  status: BusinessStatus;
   owner: {
     id: number;
     name: string;
@@ -160,12 +173,7 @@ const BUSINESS_LIST_SELECT = {
   latitude: true,
   longtitude: true, // Note: DB column has typo
   city: true,
-  business_category: {
-    select: {
-      category_id: true,
-      subcategory_id: true,
-    },
-  },
+  business_category: categoryLinks,
 } as const;
 
 const BUSINESS_DETAIL_SELECT = {
@@ -184,12 +192,7 @@ const BUSINESS_DETAIL_SELECT = {
   user_id: true,
   min_price: true,
   max_price: true,
-  business_category: {
-    select: {
-      category_id: true,
-      subcategory_id: true,
-    },
-  },
+  business_category: categoryLinks,
   business_hours: true,
   menu_item: {
     where: { is_available: true },
@@ -228,7 +231,7 @@ const BUSINESS_DETAIL_SELECT = {
 function formatTime(time: Date | string): string | null {
   if (!time) return null;
   if (time instanceof Date) {
-    return time.toTimeString().slice(0, 5);
+    return time.toISOString().slice(11, 16);
   }
   return time.toString().slice(0, 5);
 }
@@ -338,10 +341,7 @@ export function formatBusinessToDTO(business: any): BusinessDTO {
     id: business.business_id,
     name: business.name,
     description: business.description,
-    categories: (business.business_category || []).map((c: any) => ({
-      id: c.category_id,
-      name: c.subcategory_id || 'Unknown',
-    })),
+    categories: categoryNames(business.business_category ?? []),
     hours,
     priceRange,
     media,
@@ -350,7 +350,7 @@ export function formatBusinessToDTO(business: any): BusinessDTO {
     reviewCount: business.business_review?.length || 0,
     location: {
       lat: business.latitude,
-      lng: business.longitude,
+      lng: business.longtitude,
       address: [
         business.house_number,
         business.street,
@@ -389,10 +389,10 @@ export function formatBusinessListItem(business: any): BusinessListItemDTO {
     rating: business.rating ? parseFloat(business.rating) : null,
     status: business.status,
     coverImage: media.cover,
-    categories: (business.business_category || []).map((c: any) => c.subcategory_id || 'Unknown'),
+    categories: categoryNames(business.business_category ?? []).map(c => c.name),
     location: {
       lat: business.latitude,
-      lng: business.longitude,
+      lng: business.longtitude,
       city: business.city,
     },
   };
@@ -427,10 +427,7 @@ export function formatBusinessListItemDetailed(
     id: business.business_id,
     name: business.name,
     description: business.description,
-    categories: (business.business_category || []).map((c: any) => ({
-      id: c.category_id,
-      name: c.subcategory_id || 'Unknown',
-    })),
+    categories: categoryNames(business.business_category ?? []),
     hours,
     priceRange,
     media: {
@@ -439,7 +436,7 @@ export function formatBusinessListItemDetailed(
     },
     location: {
       lat: business.latitude,
-      lng: business.longitude,
+      lng: business.longtitude,
       address: [
         business.house_number,
         business.street,
@@ -524,12 +521,7 @@ export async function getBusinessById(
         prisma.business.findUnique({
           where: { business_id: businessId },
           include: {
-            business_category: {
-              select: {
-                category_id: true,
-                subcategory_id: true,
-              },
-            },
+            business_category: categoryLinks,
             business_hours: true,
             menu_item: {
               where: { is_available: true },

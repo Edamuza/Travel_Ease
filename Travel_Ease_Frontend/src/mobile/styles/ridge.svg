@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 460" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b0dcf7"/><stop offset=".64" stop-color="#ffe6be"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#75c3d7"/><stop offset="1" stop-color="#276a84"/></linearGradient>
+  <linearGradient id="hill" x2=".2" y2="1"><stop stop-color="#407681"/><stop offset="1" stop-color="#164459"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0H860V460H0z"/>
+ <circle cx="671" cy="190" r="51" fill="#fff9dc"/>
+ <path fill="#99b6be" d="M0 241L75 234 114 238 199 223 262 231 315 226 393 240 424 236 526 215 584 218 627 211 667 223 748 207 790 209 860 187V340H0Z"/>
+ <path fill="#739ba9" d="M0 254L113 251 179 232 278 256 367 246 426 251 501 246 553 257 680 230 727 238 760 226 802 228 860 216V316H0Z"/>
+ <path fill="url(#water)" d="M0 264H860V460H0z"/>
+ <path stroke="#f8f4d7" opacity=".8" stroke-width="4" stroke-linecap="round" d="M663 271h44m-37 8h19m-46 10h60m-44 9h19m-53 12h88m-57 9h32m-554-15h63m-29-11h42m118 20h68"/>
+ <path fill="#457887" d="M238 283L312 273 365 257 394 256 412 242 443 201 474 207 490 204 510 213 536 245 573 270 615 282 661 286 581 291 430 296 339 291Z"/>
+ <path fill="#83a292" d="M443 201L474 207 490 204 510 213 536 245 573 270 615 282 549 268 519 251 494 226 498 246 474 221 456 243 463 219Z"/>
+ <path fill="#356479" d="M267 288L345 275 424 267 455 258 534 269 570 285 643 287 461 298Z"/>
+ <path fill="url(#hill)" d="M0 232L23 227 63 237 94 235 166 263 188 279 234 290 249 299 308 313 344 331 459 368 547 359 631 318 688 311 748 293 780 265 818 255 860 234V460H0Z"/>
+ <path fill="#153c49" d="M0 274L44 287 83 324 104 320 135 331 173 332 217 354 285 362 396 436 594 392 658 360 748 339 826 294 860 288V460H0Z"/>
+ <path transform="translate(85 -10)" stroke="#275369" fill="none" stroke-width="3" stroke-linecap="round" d="M298 170q9-2 15 6 3-11 12-12m19-24q8 0 12 5 4-8 11-8m-95 2q6-1 11 5 4-9 10-8"/>
+</svg>

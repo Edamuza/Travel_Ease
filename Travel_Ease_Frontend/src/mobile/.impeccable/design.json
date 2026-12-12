@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T07:06:48.100601+00:00",
+  "title": "Design System: TravelEase mobile",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "glass",
+        "value": "0 5px 22px #0a29421a, 0 1px 3px #0a294214",
+        "purpose": "Navigation and preview depth"
+      }
+    ],
+    "motion": [
+      {
+        "name": "spring",
+        "value": "cubic-bezier(.2,.84,.24,1.1)",
+        "purpose": "Selection lens and navigation"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "23rem"
+      }
+    ]
+  },
+  "components": []
+}

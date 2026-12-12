@@ -20,7 +20,8 @@ export async function fetch_activities(req: Request, res: Response) {
           prisma.activity.findMany({
             where: { 
               travel_plan_id: planId,
-              is_accommodation: { not: true } // Exclude accommodation activities
+              // Keep dated lodging Slots; only legacy plan-level accommodation is separate.
+              OR: [{ is_accommodation: false }, { target_date: { not: null } }]
             },
             include: {
               user: {
@@ -41,6 +42,7 @@ export async function fetch_activities(req: Request, res: Response) {
             },
             orderBy: [
               { target_date: 'asc' },
+              { sort_order: 'asc' },
               { activity_id: 'asc' }
             ]
           })

@@ -2,14 +2,23 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+// Tauri sets TAURI_DEV_HOST when running on a physical device so the phone can
+// reach the dev server over the LAN.
+const tauriDevHost = process.env.TAURI_DEV_HOST;
+
 // https://vite.dev/config/
-export default defineConfig({
+// `--mode app` = Tauri app build (ADR 0006); everything else = website build.
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  // Don't hide Rust errors behind Vite's screen clear during `tauri dev`
+  clearScreen: mode !== "app",
+  // The build target comes from the mode, so a missing .env.app can't produce a web build by accident
+  define: mode === "app" ? { "import.meta.env.VITE_BUILD_TARGET": JSON.stringify("app") } : {},
   // Base path for assets (use "/" for root deployment)
   base: "/",
   build: {
-    // Output directory (Vercel expects "dist" by default)
-    outDir: "dist",
+    // Output directory (Vercel expects "dist"; Tauri reads "dist-app")
+    outDir: mode === "app" ? "dist-app" : "dist",
     // Generate source maps for debugging (disable in prod if needed)
     sourcemap: false,
     // Ensure clean builds
@@ -36,6 +45,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    strictPort: mode === "app",
+    host: tauriDevHost || false,
+    hmr: tauriDevHost ? { protocol: "ws", host: tauriDevHost, port: 5183 } : undefined,
+    watch: { ignored: ["**/src-tauri/**"] },
     // Dev proxy for local development only
     // In production, Vercel rewrites handle /api/* routing
     proxy: {
@@ -52,5 +65,4 @@ export default defineConfig({
   optimizeDeps: {
     include: ["lucide-react"],
   },
-});
-
+}));

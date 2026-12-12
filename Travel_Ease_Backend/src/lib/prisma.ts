@@ -103,7 +103,8 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // Graceful shutdown
-process.on('beforeExit', async () => {
+// Disconnect schedules more work, so beforeExit can fire again. Run only once.
+process.once('beforeExit', async () => {
   dbLogger.info('Disconnecting Prisma client');
   await prisma.$disconnect();
 });

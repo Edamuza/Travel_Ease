@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents (Claude Code, Codex, OpenCode, etc.) when working with code in this repository. It is the single source of agent instructions; `CLAUDE.md` imports it.
 
 ## Project Overview
 
@@ -131,3 +131,17 @@ See `env.example` (root), `Travel_Ease_Backend/env.example`, and `Travel_Ease_Fr
 - Backend (Railway): `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_ORIGINS`, `FRONTEND_URL`, `NODE_ENV=production`, `JWT_SECRET`
 - Frontend (Vercel): `VITE_API_BASE_URL` (`/api`), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `BACKEND_URL` (Railway root URL, no `/api` suffix)
 - In dev, Vite proxies `/api` requests to `localhost:3001`, eliminating CORS issues
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on Edamuza/Travel_Ease (gh CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.

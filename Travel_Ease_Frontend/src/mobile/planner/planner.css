@@ -1,0 +1,981 @@
+/* Trip Planner with Live Map — self-contained styles using .te-app design tokens */
+
+.te-planner {
+  --warn: #98430a;
+  --warn-bg: #fef3c7;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  background: var(--paper, #f6f8fb);
+  color: var(--ink, #102438);
+  font-family: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  .te-planner {
+    --warn: #fbbf24;
+    --warn-bg: rgb(180 83 9 / 0.24);
+  }
+}
+
+.te-planner-map-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.te-planner-map {
+  width: 100%;
+  height: 100%;
+  background: var(--paper, #f6f8fb);
+}
+
+/* Floating glass top bar + day chips */
+/* Like a docked detail screen, the sheet takes the place of the tab bar. */
+.te-app:has(> .te-page > .te-planner) > .te-tabs,
+.te-app:has(> .te-page > .te-planner)::after {
+  display: none;
+}
+.te-planner-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  pointer-events: none;
+}
+.te-planner-top .te-bar {
+  position: relative;
+}
+.te-planner-top .te-bar strong {
+  text-wrap: nowrap;
+  line-height: 22px;
+}
+.te-planner-top > .te-planner-days {
+  margin: 8px var(--gutter) 0;
+}
+.te-planner-top .te-planner-settings {
+  position: absolute;
+  top: calc(var(--top) + 62px);
+  pointer-events: auto;
+  max-height: calc(100dvh - var(--top) - 78px);
+  overflow: auto;
+  left: var(--gutter);
+  right: var(--gutter);
+  z-index: 4;
+}
+.te-planner-map .te-attribution {
+  position: absolute;
+  z-index: 850;
+  bottom: calc(var(--map-bottom, 52%) + 4px);
+  right: 10px;
+  font-size: 11px;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+@media (prefers-color-scheme: dark) {
+  .te-planner-map .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(1.25) saturate(0.72);
+  }
+}
+
+.te-planner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--ink, #102438);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.te-planner-btn:focus-visible,
+.te-planner-chip:focus-visible,
+.te-planner-grabber:focus-visible {
+  outline: 2px solid var(--tint, #0359b4);
+  outline-offset: 2px;
+}
+
+.te-planner-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.te-planner-btn-icon {
+  padding: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.te-planner-btn-primary {
+  background: var(--tint, #0359b4);
+  color: var(--on, #fff);
+}
+
+.te-planner-btn-danger {
+  color: var(--danger, #b02438);
+}
+
+.te-planner-days {
+  pointer-events: auto;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+}
+
+.te-planner-days::-webkit-scrollbar {
+  display: none;
+}
+
+.te-planner-chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--rim, #ffffff94);
+  color: var(--ink, #102438);
+  font: inherit;
+  font-size: var(--control);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    scale 0.2s var(--spring, ease);
+}
+
+.te-planner .te-planner-chip[aria-selected="true"],
+.te-planner .te-planner-chip[aria-pressed="true"] {
+  background: var(--tint, #0359b4);
+  color: var(--on, #fff);
+  border-color: transparent;
+}
+
+/* Map Pins */
+.te-planner-pin,
+.te-planner-pin-home,
+.te-planner-pin-search {
+  display: grid;
+  place-items: center;
+}
+
+.te-planner-pin > i,
+.te-planner-pin-home > i {
+  position: absolute;
+  height: 2px;
+  z-index: -1;
+  background: var(--tint);
+  pointer-events: none;
+}
+.te-planner-pin > span {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--tint, #0359b4);
+  color: var(--on);
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 3px 10px rgb(9 23 43 / 0.36);
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  transition: transform 0.22s var(--spring, ease);
+}
+
+.te-planner-pin.is-selected > span,
+.te-planner-pin-home.is-selected > span {
+  transform: scale(1.22);
+  outline: 3px solid var(--ink);
+  box-shadow: 0 4px 16px rgb(3 89 180 / 0.55);
+}
+
+.te-planner-pin-home > span {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: #0f766e;
+  color: #fff;
+  border: 2.5px solid #fff;
+  box-shadow: 0 3px 10px rgb(9 23 43 / 0.36);
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.te-planner-pin-search > span {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 42%, transparent);
+  border: 1.5px solid rgb(255 255 255 / 0.8);
+  box-shadow: 0 2px 6px rgb(9 23 43 / 0.24);
+}
+
+.te-planner-zoom {
+  position: absolute;
+  z-index: 900;
+  right: var(--side, 16px);
+  top: calc(var(--map-top, 126px) + 6px);
+  display: grid;
+  gap: 2px;
+  border-radius: 26px;
+  padding: 3px;
+}
+
+/* Glass Bottom Sheet */
+.te-planner-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  height: 76%;
+  max-height: calc(100% - var(--top) - 206px);
+  padding-bottom: calc(var(--bottom) + 8px);
+  background: var(--lens), var(--thick);
+  -webkit-backdrop-filter: var(--filter);
+  backdrop-filter: var(--filter);
+  box-shadow: var(--edge-light), 0 -6px 28px #071e351a;
+  overflow: clip;
+}
+/* The anchored base covers the few pixels of upward rubber-band travel. */
+.te-planner-sheet[data-moving] { overflow: visible }
+.te-planner-sheet[data-moving]::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 64px;
+  background: var(--paper);
+}
+.te-planner-sheet:has(+ .te-planner-add-bar) { padding-bottom: calc(var(--bottom) + 76px) }
+.te-planner-sheet-head, .te-app .te-planner-grabber, .te-app .te-grabber,
+.te-app .te-planner-drag-handle { touch-action: none; user-select: none; -webkit-user-select: none }
+.te-planner-sheet-head, .te-planner-grabber { flex: none }
+.te-planner-sheet:not([data-moving]) .te-planner-body { margin-bottom: var(--covered,0px) }
+.te-planner-sheet[data-moving] .te-planner-body { padding-bottom: calc(16px + var(--covered,0px)) }
+.te-planner-sheet[data-moving] .te-planner-chip, .te-planner-search .te-planner-chip {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--edge-light), 0 2px 4px #051a2c12;
+}
+
+.te-planner-grabber {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 16px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--quiet, #495e71);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.te-planner-grabber-bar {
+  width: 42px;
+  height: 5px;
+  border-radius: 5px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+.te-planner-sheet-head {
+  padding: 0 var(--side, 16px) 12px;
+  display: grid;
+  gap: 6px;
+  border-bottom: var(--hairline) solid var(--line);
+}
+
+.te-planner-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.te-planner .te-planner-sheet-title {
+  margin: 0;
+  font-size: 1.176rem;
+  font-weight: 700;
+}
+
+.te-planner .te-planner-totals {
+  margin: 0;
+  font-size: var(--caption);
+  color: var(--quiet, #495e71);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.te-planner-warnings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.te-planner-warn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.te-planner-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px var(--side, 16px) 16px;
+}
+
+/* Stop list & cards */
+.te-planner-list,
+.te-planner-result-list,
+.te-planner-stop-info {
+  grid-template-columns: minmax(0, 1fr);
+}
+.te-planner-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.te-planner-stop-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+.te-planner-stop-wrap[data-moving] {
+  z-index: 2;
+  box-shadow: 0 8px 20px #09172b38;
+}
+.te-app button.te-planner-swipe-bg:disabled { opacity: 0 }
+.te-app .te-planner-stop-wrap:has(.te-planner-stop[data-moving]) .te-planner-swipe-bg { opacity: 1; transition: none }
+.te-planner-swipe-bg {
+  position: absolute;
+  inset: 0;
+  background: #b02438;
+  transition: none;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline: 12px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  gap: 6px;
+  border-radius: 18px;
+}
+
+.te-planner-stop {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  touch-action: pan-y pinch-zoom;
+  border-radius: 18px;
+  background: var(--surface, #fff);
+  border: var(--hairline) solid var(--line);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.te-planner-stop.is-selected {
+  border-color: var(--tint, #0359b4);
+  box-shadow: 0 0 0 3px var(--soft, #dbeaff);
+}
+
+.te-planner-drag-handle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 64px;
+  flex: 0 0 auto;
+  color: var(--quiet, #495e71);
+  touch-action: none;
+  cursor: grab;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.te-planner-num {
+  position: absolute;
+  left: 50px;
+  top: 8px;
+  border: 2px solid var(--surface);
+  z-index: 1;
+  pointer-events: none;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--tint, #0359b4);
+  color: var(--on, #fff);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.te-planner-num.is-home {
+  color: #fff;
+  background: #0f766e;
+  border-radius: 8px;
+}
+
+.te-planner-stop-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.te-planner-thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.te-planner-thumb > * {
+  width: 100%;
+  height: 100%;
+}
+
+.te-planner-stop-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.te-planner-stop-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.te-planner-stop-name {
+  max-width: 100%;
+  font-size: 0.94rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.te-planner-slot {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft, #dbeaff);
+  color: var(--tint, #0359b4);
+}
+
+.te-planner-stop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--quiet, #495e71);
+}
+
+.te-planner-stop-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.te-planner-order-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.te-planner-order-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--quiet, #495e71);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.te-planner-order-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* Leg connector between stops */
+.te-planner-connector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 6px 26px;
+  font-size: 0.8rem;
+  color: var(--quiet, #495e71);
+  font-variant-numeric: tabular-nums;
+}
+
+.te-planner-connector-line {
+  width: 2px;
+  height: 18px;
+  border-left: 2px dashed var(--line, #ccd6df);
+}
+
+.te-planner-connector.is-long {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* Footer add button inside sheet */
+.te-planner-add-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  padding: 12px var(--side) calc(var(--bottom) + 8px);
+  background: linear-gradient(transparent, var(--paper) 28%);
+  pointer-events: none;
+}
+
+.te-planner-add-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 28px;
+  pointer-events: auto;
+}
+
+/* Search panel inside sheet */
+.te-planner-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.te-planner-search .te-planner-slots {
+  position: relative;
+  gap: 5px;
+}
+.te-planner-search .te-planner-slots .te-planner-chip {
+  padding-inline: 8px;
+  font-size: 0.8rem;
+  flex-grow: 1;
+}
+.te-planner-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface, #fff);
+  border: 1.5px solid var(--line, #ccd6df);
+  border-radius: 26px;
+  box-shadow: var(--edge-light);
+  padding: 0 8px 0 16px;
+  min-height: 48px;
+}
+
+.te-planner-search-bar:focus-within {
+  border-color: var(--tint);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.te-app .te-planner-search-bar input:focus-visible {
+  outline: none;
+}
+/* Keep one 44pt clear target instead of a second, native WebKit x. */
+.te-planner-search-bar input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.te-planner-search-bar input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.te-planner-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink, #102438);
+  font: inherit;
+  font-size: 1rem;
+  min-height: 44px;
+  outline: none;
+}
+
+.te-planner-sort {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface, #fff);
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--line, #ccd6df);
+}
+
+.te-planner-sort button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--quiet, #495e71);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.te-planner-sort button[aria-pressed="true"] {
+  background: var(--soft, #dbeaff);
+  color: var(--tint, #0359b4);
+}
+
+.te-planner-result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.te-planner-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #ccd6df);
+}
+
+/* Stop preview modal sheet */
+.te-planner-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  z-index: 980;
+  background: rgb(9 23 43 / 0.38);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.te-planner-modal {
+  width: 100%;
+  max-height: 66%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  background: var(--lens), var(--thick);
+  -webkit-backdrop-filter: var(--filter);
+  backdrop-filter: var(--filter);
+  color: var(--ink, #102438);
+  padding: 16px var(--side, 16px)
+    calc(var(--bottom, env(safe-area-inset-bottom, 0px)) + 20px);
+  display: grid;
+  gap: 12px;
+  box-shadow: var(--edge-light), 0 -10px 32px rgb(9 23 43 / 0.25);
+}
+
+.te-planner-preview-hero {
+  width: 100%;
+  height: 180px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.te-planner-preview-hero > * {
+  width: 100%;
+  height: 100%;
+}
+
+.te-planner-modal .te-gallery {
+  height: clamp(150px, 23dvh, 250px);
+  overflow: hidden;
+  border-radius: 18px;
+}
+.te-planner-modal .te-hero figcaption {
+  padding-inline: 0;
+}
+.te-planner-modal-body {
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+}
+.te-planner-preview-actions {
+  padding-block: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.te-planner-preview-actions > * {
+  flex: 1 1 120px;
+}
+
+.te-planner-hours {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--paper, #f6f8fb);
+  display: grid;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.te-planner-hours-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Undo snackbar */
+.te-planner-toast {
+  position: absolute;
+  left: var(--side, 16px);
+  right: var(--side, 16px);
+  bottom: calc(var(--bottom, env(safe-area-inset-bottom, 0px)) + 16px);
+  z-index: 990;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px 8px 16px;
+  border-radius: 18px;
+  background: var(--ink, #102438);
+  color: var(--paper, #f6f8fb);
+  box-shadow: 0 8px 24px rgb(9 23 43 / 0.28);
+}
+
+.te-planner-toast button {
+  color: var(--paper);
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Settings popover */
+.te-planner-settings {
+  padding: 12px;
+  border-radius: 24px;
+  --material: var(--thick);
+  display: grid;
+  gap: 10px;
+}
+
+.te-planner-settings label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.te-planner-settings input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #ccd6df);
+  background: var(--paper, #f6f8fb);
+  color: var(--ink, #102438);
+  font: inherit;
+}
+
+/* NewTripFlow */
+.te-planner-new-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.te-planner-empty {
+  text-align: center;
+  padding: 20px 12px;
+  color: var(--quiet, #495e71);
+  display: grid;
+  gap: 8px;
+}
+
+.te-planner-sheet[data-detent="peek"]:not([data-moving])
+  .te-planner-body:not(:has(.te-planner-search)) {
+  visibility: hidden;
+}
+
+.te-planner-stop:not(:has(.te-planner-drag-handle)) {
+  padding: 12px;
+  min-height: 92px;
+}
+.te-planner-stop:not(:has(.te-planner-drag-handle)) .te-planner-num {
+  left: 6px;
+  top: 6px;
+}
+.te-planner-stop .te-planner-thumb {
+  margin-left: 6px;
+}
+.te-planner-stop-meta {
+  gap: 3px 8px;
+}
+.te-planner-body:has(.te-planner-search) {
+  padding-top: 0;
+}
+.te-planner-search .te-planner-btn-primary {
+  flex-shrink: 0;
+}
+.te-planner-error {
+  padding: 0 var(--gutter);
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  font-size: 0.84rem;
+  justify-content: space-between;
+  gap: 8px;
+}
+.te-planner-error button {
+  font-weight: 600;
+}
+.te-planner:has(.te-planner-sheet[data-detent="full"])
+  .te-planner-zoom
+  button:not(:last-child) {
+  display: none;
+}
+@media (max-height: 760px) {
+  .te-planner-search .te-planner-sheet-row {
+    display: contents;
+  }
+  .te-planner-search {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .te-planner-search .te-planner-sheet-row .te-planner-totals {
+    display: none;
+  }
+  .te-planner-search .te-planner-sheet-row button {
+    font-size: 0;
+    gap: 0;
+    background: var(--surface);
+  }
+  .te-planner-search > :not(.te-planner-sheet-row, .te-planner-search-bar) {
+    grid-column: 1/-1;
+  }
+  .te-planner-search .te-planner-thumb {
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+  }
+  .te-planner-search .te-planner-sort {
+    padding: 0;
+  }
+  .te-planner-search .te-planner-days {
+    padding-block: 0;
+  }
+  .te-planner-search {
+    gap: 4px;
+  }
+}
+@media (max-height: 620px) {
+  .te-planner-zoom button:not(:last-child) {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .te-planner-sheet {
+    max-height: calc(100% - var(--top) - 112px);
+  }
+  .te-planner-top .te-bar {
+    padding-top: var(--top);
+  }
+  .te-planner-top .te-planner-days {
+    margin-top: 0;
+  }
+  .te-planner-sheet-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-bottom: 8px;
+  }
+  .te-planner-sheet:has(+ .te-planner-add-bar) { padding-bottom: calc(var(--bottom) + 60px) }
+  .te-planner-add-bar { padding-block: 8px var(--bottom) }
+  .te-planner-body { padding-top: 4px }
+}
+@media (min-width: 680px) and (max-height: 500px) {
+  .te-planner { --gutter: var(--side) }
+  .te-planner :is(.te-planner-top,.te-planner-sheet,.te-planner-add-bar) {
+    right: 44%;
+  }
+  .te-planner-sheet { max-height: calc(100% - var(--top) - 96px) }
+  .te-planner-map .te-attribution { right: var(--side); bottom: var(--bottom) }
+  .te-planner .te-planner-zoom button:not(:last-child) {display: inline-flex}
+}
+@media (prefers-reduced-motion: reduce) {
+  .te-planner-sheet,
+  .te-planner-chip,
+  .te-planner-stop,
+  .te-planner-pin > span {
+    transition: none;
+  }
+}

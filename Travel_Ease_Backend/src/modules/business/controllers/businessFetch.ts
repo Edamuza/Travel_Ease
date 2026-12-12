@@ -1,6 +1,6 @@
 import { prisma, executeWithRetry, handlePrismaError } from "../../../lib/prismaHelpers.js";
 import { Request, Response } from "express";
-import { formatBusinessToDTO } from "../../../services/businessService.js";
+import { formatBusinessToDTO, publicBusinessStatus, categoryLinks } from "../../../services/businessService.js";
 
 export async function business_fetch(req: Request, res: Response) {
   const { id } = req.params;
@@ -8,13 +8,9 @@ export async function business_fetch(req: Request, res: Response) {
   try {
     const business = await executeWithRetry(() =>
       prisma.business.findUnique({
-        where: { business_id: parseInt(id) },
+        where: { business_id: parseInt(id), status: publicBusinessStatus },
         include: {
-          business_category: {
-            select: {
-              category_id: true,
-            }
-          },
+          business_category: categoryLinks,
           business_hours: true,
           menu_item: {
             where: { is_available: true },
@@ -55,4 +51,3 @@ export async function business_fetch(req: Request, res: Response) {
     return handlePrismaError(error, res, 'Fetching business');
   }
 }
-

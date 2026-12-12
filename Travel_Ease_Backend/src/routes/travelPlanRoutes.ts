@@ -17,6 +17,11 @@ get plans (for quick join)
 put join plan (for anyone na magjjoin)*/
 
 import { Router } from 'express';
+import { createRedisRateLimiter } from '../middleware/redisRateLimit.js';
+import { positiveSetting } from '../modules/itinerary-generator/config.js';
+import { tripRequestSchema, type TripRequest } from '../schemas/tripRequest.js';
+import { generateDraft } from '../modules/itinerary-generator/index.js';
+import { handlePrismaError } from '../lib/prismaHelpers.js';
 import { authenticateToken, optionalAuth } from '../middleware/auth.js';
 import { requirePlanOwnership, requireActivityAccess } from '../middleware/ownership.js';
 import {
@@ -59,6 +64,12 @@ import {
 } from '../modules/travel-plan/index.js';
 
 const router = Router();
+const generateRateLimit = createRedisRateLimiter({
+  keyPrefix: 'ratelimit:generate',
+  keyGenerator: req => `user:${req.user?.id ?? req.ip}`,
+  max: positiveSetting('GENERATE_RATE_LIMIT_MAX', 10),
+  windowSeconds: Math.ceil(positiveSetting('GENERATE_RATE_LIMIT_WINDOW_MS', 600_000) / 1000),
+});
 
 // Public routes (optional auth to show user-specific data like participation status)
 router.get('/public_plans', optionalAuth, public_plans);
@@ -78,6 +89,18 @@ router.get('/plans/:id', authenticateToken, plans_id);
 router.get('/activities/:id', authenticateToken, fetch_activities);
 
 // Create routes (auth + validation)
+router.post('/generate', authenticateToken, generateRateLimit, validate(tripRequestSchema), async (req, res) => {
+  try {
+    if (!req.user) return res.sendStatus(401);
+    const result = await generateDraft(req.validated as TripRequest, req.user.id);
+    if (!result) return res.status(422).json({
+      code: 'NOT_ENOUGH_PLACES', message: 'Not enough places yet for this Trip Request.',
+    });
+    return res.status(201).json(result);
+  } catch (error) {
+    return handlePrismaError(error, res, 'Generating a Draft Travel Plan');
+  }
+});
 router.post('/create_plan', authenticateToken, validate(createPlanSchema), create_plan);
 router.post('/create_activity', authenticateToken, validate(createActivitySchema), create_activity);
 
@@ -104,4 +127,3 @@ router.put('/:id/participants/:userId', authenticateToken, requirePlanOwnership,
 router.delete('/:id/participants/:userId', authenticateToken, requirePlanOwnership, remove_participant);
 
 export default router;
-

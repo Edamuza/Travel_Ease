@@ -1,29 +1,8 @@
 import { prisma, executeWithRetry, handlePrismaError } from "../../../lib/prismaHelpers.js";
 import { parsePagination, buildPaginationMeta } from "../../../lib/prismaHelpers.js";
 import { Request, Response } from "express";
-import { formatBusinessListItemDetailed } from "../../../services/businessService.js";
-
-interface BusinessWhere {
-  status?: boolean;
-  business_id?: { in: number[] };
-  OR?: Array<{ name?: { contains: string; mode: string }; description?: { contains: string; mode: string }; city?: { contains: string; mode: string } }>;
-  business_category?: {
-    some: {
-      subcategory_id?: number;
-    };
-  };
-  AND?: Array<{
-    business_category?: {
-      some: {
-        subcategory_id?: number;
-      };
-    };
-    min_price?: { lte: number };
-    max_price?: { gte: number };
-  }>;
-  min_price?: { lte: number };
-  max_price?: { gte: number };
-}
+import { formatBusinessListItemDetailed, publicBusinessStatus, categoryLinks } from "../../../services/businessService.js";
+import { category as mainCategories, type Prisma } from '@prisma/client';
 
 /**
  * Get businesses with filters and pagination.
@@ -41,13 +20,9 @@ export async function get_businesses(req: Request, res: Response) {
 
     const { page, pageSize, skip, take } = parsePagination(req.query as Record<string, string>);
 
-    // Build where clause
-    const where: BusinessWhere = {};
-
-    // Filter by status (default to active only for public)
-    if (status !== undefined) {
-      where.status = status === 'true';
-    }
+    const where: Prisma.businessWhereInput = {
+      status: status === 'APPROVED' || status === 'LGU_REGISTERED' ? status : publicBusinessStatus,
+    };
 
     // Search by name or description
     if (search) {
@@ -58,28 +33,16 @@ export async function get_businesses(req: Request, res: Response) {
       ];
     }
 
-    // Filter by category - Get business IDs with this main category via subcategory relation
-    if (category) {
-      const businessesWithCategory = await executeWithRetry(() =>
-        prisma.business_category.findMany({
-          where: {
-            subcategory: {
-              main_category: category as any, // Cast to enum type
-            },
-          },
-          select: { business_id: true }
-        })
-      );
-      const businessIds = businessesWithCategory.map(b => b.business_id).filter((id): id is number => id !== null);
-      if (businessIds.length > 0) {
-        where.business_id = { in: businessIds };
-      } else {
-        // No businesses with this category
-        return res.status(200).json({
-          items: [],
-          ...buildPaginationMeta(0, page, pageSize)
-        });
-      }
+    // Support the IDs from /categories as well as main-category filters.
+    if (typeof category === 'string' && category) {
+      const main = Object.values(mainCategories).find(value => value === category);
+      const id = Number(category);
+      const subcategory: Prisma.subcategoryWhereInput = main
+        ? { main_category: main }
+        : Number.isInteger(id) && id > 0 && id <= 2147483647
+          ? { subcategory_id: id }
+          : { subcategory_name: { equals: category, mode: 'insensitive' } };
+      where.business_category = { some: { subcategory } };
     }
 
     // Filter by price range using business fields directly
@@ -96,13 +59,9 @@ export async function get_businesses(req: Request, res: Response) {
     const [businesses, total] = await executeWithRetry(() =>
       Promise.all([
         prisma.business.findMany({
-          where: where as any,
+          where,
           include: {
-            business_category: {
-              select: {
-                category_id: true,
-              }
-            },
+            business_category: categoryLinks,
             business_hours: true,
             user: {
               select: {
@@ -116,7 +75,7 @@ export async function get_businesses(req: Request, res: Response) {
           take,
           orderBy: [{ rating: 'desc' }, { name: 'asc' }]
         }),
-        prisma.business.count({ where: where as any })
+        prisma.business.count({ where })
       ])
     );
 
@@ -139,10 +98,9 @@ export async function get_businesses(req: Request, res: Response) {
  */
 export async function getCategories(req: Request, res: Response) {
   try {
-    // Note: business_category uses subcategory_id, not category_name
-    // Return distinct subcategory_ids for now
     const categories = await executeWithRetry(() =>
       prisma.business_category.findMany({
+        where: { business: { status: publicBusinessStatus } },
         distinct: ['subcategory_id'],
         select: { subcategory_id: true }
       })

@@ -1,8 +1,10 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Navbar from "./components/blog/Navbar";
 import Footer from "./components/blog/Footer";
 import { RequireAuth, RequireSupabaseAuth, LandingRoute } from "./routes/AuthRoutes";
+import { IS_APP_BUILD, APP_AUTH_DISABLED } from "./config/build";
+
 
 // Home is the landing page for guests - keep eager for fast first paint
 import Home from "./pages/Home";
@@ -71,7 +73,68 @@ const EmbeddedBusinessMap = lazy(() => import("./pages/EmbeddedBusinessMap"));
 // ---------------------------------------------------------------------------
 const fullscreenRoutes = ["/map", "/embed"];
 
+// ---------------------------------------------------------------------------
+// App build (Tauri, ADR 0006): Traveler screens only. Blogs, business portal,
+// business landing and embeds stay on the website (ADR 0003).
+// ---------------------------------------------------------------------------
+function AppBuildRoutes(): React.ReactElement {
+  const location = useLocation();
+  const isFullscreen = location.pathname.startsWith("/map");
+
+  const routes = (
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/" element={<LandingRoute publicComponent={<Login />} />} />
+        <Route path="/plans" element={<RequireAuth><MainPage /></RequireAuth>} />
+        <Route path="/planner/:status/:id" element={<RequireAuth><Planner /></RequireAuth>} />
+        <Route path="/map" element={<RequireAuth><MainMapPage /></RequireAuth>} />
+        <Route path="/map/div" element={<RequireAuth><MainLandingPage /></RequireAuth>} />
+        <Route path="/travel_spots_page" element={<MainTravelSpots />} />
+        <Route path="/businesses" element={<Businesses />} />
+        {/* Business management is web-only; keep these from matching /businesses/:id */}
+        <Route path="/businesses/my" element={<Navigate to="/" replace />} />
+        <Route path="/businesses/onboarding" element={<Navigate to="/" replace />} />
+        <Route path="/businesses/:id" element={<BusinessDetail />} />
+        <Route path="/business/:id" element={<BusinessPage />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/user/favorites" element={<Favorites />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
+  );
+
+  if (isFullscreen) return routes;
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <Navbar />
+      <main className="flex-grow">{routes}</main>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Isolate mobile styles and dependencies from both existing route trees.
+const MobileApp = /* @__PURE__ */ lazy(() => import("./mobile/MobileApp"));
+function AppDemoRoutes() {
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <MobileApp />
+    </Suspense>
+  );
+}
+
 export default function App(): React.ReactElement {
+  if (APP_AUTH_DISABLED) return <AppDemoRoutes />;
+  if (IS_APP_BUILD) return <AppBuildRoutes />;
+  return <WebRoutes />;
+}
+
+function WebRoutes(): React.ReactElement {
   const location = useLocation();
   const isFullscreen = fullscreenRoutes.some((route) =>
     location.pathname.startsWith(route)

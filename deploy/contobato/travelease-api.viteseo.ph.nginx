@@ -1,0 +1,41 @@
+# Host nginx on contobato: /etc/nginx/sites-available/travelease-api.viteseo.ph
+# Traffic arrives only via Cloudflare (UFW allows 80/443 from Cloudflare ranges).
+# TLS: existing Cloudflare Origin CA cert for *.viteseo.ph.
+
+upstream travelease_backend {
+    server 127.0.0.1:3101;
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name travelease-api.viteseo.ph;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name travelease-api.viteseo.ph;
+
+    ssl_certificate     /etc/nginx/ssl/portfolio.viteseo.ph/fullchain.pem;  # Cloudflare Origin CA (*.viteseo.ph)
+    ssl_certificate_key /etc/nginx/ssl/portfolio.viteseo.ph/privkey.pem;
+
+    client_max_body_size 20m;
+
+    location /api/ {
+        proxy_pass http://travelease_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+    }
+
+    location / {
+        return 404;
+    }
+}

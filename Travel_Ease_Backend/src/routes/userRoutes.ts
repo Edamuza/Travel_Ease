@@ -13,6 +13,7 @@ put profile (update profile)
 */
 
 import { Router } from 'express';
+import { demoLogin } from '../modules/user/controllers/demoLogin.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roles.js';
 import { validate, registerSchema, loginSchema, createFavoriteSchema, updateProfileSchema } from '../schemas/validation.js';
@@ -39,6 +40,7 @@ import {
 const router = Router();
 
 // Public routes (no auth required)
+router.post('/demo_login', demoLogin);
 // Rate limited: 3 registrations per hour per IP
 router.post('/register', registerRateLimiter, validate(registerSchema), register);
 // Rate limited: 5 login attempts per minute per IP

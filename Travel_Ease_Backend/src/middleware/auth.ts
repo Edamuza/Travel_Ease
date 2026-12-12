@@ -14,6 +14,26 @@ interface JwtPayload {
   email?: string;
 }
 
+export const DEMO_EMAIL = 'demo.traveler@travelease.app';
+
+// Only the demo Traveler can use a local token outside tests. Other tokens
+// still go through Supabase, even while demo mode is on.
+function localIdentity(token: string) {
+  const testing = process.env.NODE_ENV === 'test';
+  if (!JWT_SECRET || (!testing && process.env.DEMO_MODE !== 'true')) return null;
+  try {
+    const claims = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    if (typeof claims === 'string' || !Number.isSafeInteger(claims.id)) return null;
+    if (testing) return { user_id: Number(claims.id) };
+    if (claims.email === DEMO_EMAIL) {
+      return { user_id: Number(claims.id), email: DEMO_EMAIL, role: 'USER' as const };
+    }
+  } catch (error) {
+    if (testing) throw error;
+  }
+  return null;
+}
+
 interface PrismaError extends Error {
   code?: string;
   meta?: { target?: string | string[] };
@@ -385,14 +405,9 @@ export const optionalAuth = async (
   }
 
   try {
-    // Test mode: use local JWT verification
-    if (isTestMode && JWT_SECRET) {
-      const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-      const user = await executeWithRetry(() =>
-        prisma.user.findUnique({
-          where: { user_id: decoded.id },
-        })
-      );
+    const identity = localIdentity(token);
+    if (identity) {
+      const user = await executeWithRetry(() => prisma.user.findUnique({ where: identity }));
 
       if (user) {
         req.user = {
@@ -453,14 +468,9 @@ export const authenticateToken = async (
   }
 
   try {
-    // Test mode: use local JWT verification
-    if (isTestMode && JWT_SECRET) {
-      const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-      const user = await executeWithRetry(() =>
-        prisma.user.findUnique({
-          where: { user_id: decoded.id },
-        })
-      );
+    const identity = localIdentity(token);
+    if (identity) {
+      const user = await executeWithRetry(() => prisma.user.findUnique({ where: identity }));
 
       if (!user) {
         return res.status(404).json({ error: "User not found" });

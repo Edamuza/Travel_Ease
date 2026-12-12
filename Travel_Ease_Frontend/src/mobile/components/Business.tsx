@@ -1,0 +1,97 @@
+import { useState } from "react";
+import {
+  BedDouble,
+  Camera,
+  ChevronRight,
+  Flower2,
+  MapPin,
+  ShoppingBag,
+  Star,
+  Trees,
+  Utensils,
+} from "lucide-react";
+import { Link } from "react-router-dom";
+import { categories, groupCategory, price, type Business } from "../domain";
+
+export function CategoryIcon({ name }: { name: string }) {
+  const Icon = {"Eat & drink":Utensils, Stay:BedDouble, Nature:Trees, Culture:Camera, Shopping:ShoppingBag, Wellness:Flower2, Services:MapPin}[groupCategory(name)];
+  return <Icon aria-hidden="true" />;
+}
+export function Photo({
+  src,
+  category,
+  alt = "",
+  eager = false,
+}: {
+  src?: string | null;
+  category: string;
+  alt?: string;
+  eager?: boolean;
+}) {
+  const [failed, setFailed] = useState<string>();
+  const image = !eager && src?.startsWith("https://images.unsplash.com/") ? src.replace(/([?&])w=\d+/,"$1w=300") : src;
+  const hue = [...category].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
+  return (
+    <span
+      className="te-photo"
+      style={{ backgroundColor: `hsl(${hue} 33% 34%)` }}
+    >
+      <CategoryIcon name={category} />
+      {src && src !== failed && (
+        <img
+          key={src}
+          style={{ opacity: 0 }}
+          onLoad={(e) => {
+            e.currentTarget.style.opacity = "1";
+          }}
+          src={image ?? undefined}
+          alt={alt}
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          onError={() => setFailed(src)}
+        />
+      )}
+    </span>
+  );
+}
+export function Rating({ value }: { value: number | null }) {
+  return value ? (
+    <span className="te-rating">
+      <Star fill="currentColor" aria-label="Rating" />
+      {Number(value).toFixed(1)}
+    </span>
+  ) : null;
+}
+export function BusinessLink({
+  business: b,
+  feature = false,
+  to = `/businesses/${b.id}`,
+}: {
+  business: Business;
+  feature?: boolean;
+  to?: string;
+}) {
+  const category = categories(b)[0] || "Tagaytay City";
+  return (
+    <Link
+      className={feature ? "te-feature" : "te-place"}
+      to={to}
+      state={{ pushed: true }}
+    >
+      <Photo
+        src={b.media.cover || b.media.gallery[0]}
+        category={category}
+        eager={feature}
+      />
+      <span className="te-info">
+        <strong>{b.name}</strong>
+        <span className="te-category">{category}</span>
+        <span className="te-facts"><Rating value={b.rating} />
+          {!!b.rating && b.priceRange && <span aria-hidden="true">·</span>}
+          {b.priceRange && <small>{price(b.priceRange)}</small>}
+        </span>
+      </span>
+      <ChevronRight aria-hidden="true" />
+    </Link>
+  );
+}

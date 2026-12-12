@@ -1,0 +1,85 @@
+# TravelEase backend on contobato (Contabo VPS). Deployed to /opt/travelease.
+# - Own Compose project, own Postgres and Redis (the server already runs n8n/CRM stacks).
+# - Backend published on 127.0.0.1 only; host nginx proxies travelease-api.viteseo.ph to it
+#   (Docker bypasses UFW, so never publish on 0.0.0.0).
+# - No nginx container: host nginx already owns 80/443.
+#
+#   docker compose up -d --build
+#   docker compose --profile tools run --rm tools npx prisma db push --skip-generate
+name: travelease
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: travelease
+      POSTGRES_USER: travelease
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travelease -d travelease"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: backend.env
+    environment:
+      DATABASE_URL: postgresql://travelease:${POSTGRES_PASSWORD}@db:5432/travelease
+      DIRECT_URL: postgresql://travelease:${POSTGRES_PASSWORD}@db:5432/travelease
+      REDIS_ENABLED: "true"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    ports:
+      - "127.0.0.1:3101:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # One-off tasks (schema push, seeding) with dev dependencies available.
+  tools:
+    profiles: ["tools"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder
+    env_file: backend.env
+    environment:
+      DATABASE_URL: postgresql://travelease:${POSTGRES_PASSWORD}@db:5432/travelease
+      DIRECT_URL: postgresql://travelease:${POSTGRES_PASSWORD}@db:5432/travelease
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Temporary public HTTPS for the app until travelease-api.viteseo.ph DNS exists.
+  # Outbound-only Cloudflare quick tunnel; no ports published. URL changes on restart.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://backend:3001
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
+  redis-data:
