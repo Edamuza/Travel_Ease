@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,7 +8,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { undoTripDeletion } from "../hooks/tripDeletion";
 import { TripPlanner } from "./TripPlanner";
 import { NewTripFlow } from "./NewTripFlow";
 import type { PlannerActivity } from "./types";
@@ -25,14 +27,18 @@ vi.mock("../../services/api", () => ({
 }));
 // jsdom does not lay out Leaflet SVG layers. The app route tests mount the actual map.
 vi.mock("./PlannerMap", () => ({ PlannerMap: () => null }));
+// The demo Traveler is user 10 and, unless a test says otherwise, the owner.
 const plan = {
   id: 42,
   name: "Ridge trip",
+  user_id: 10,
   start_date: "2032-04-03",
   end_date: "2032-04-04",
   status: "Draft",
   max_slots: 3,
 };
+// What GET /travel_plan/42/user-role answers for someone else's trip.
+let role: { isOwner: boolean; role: string | null };
 const businesses = ["Lake Park", "Ridge Café", "Vista Inn"].map((name, i) => ({
   id: i + 1,
   name,
@@ -53,15 +59,17 @@ function Location() {
   return <output aria-label="Page">{location.pathname}</output>;
 }
 function open(path = "/trips/42/plan") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // MobileApp signs the demo Traveler in before any screen is shown.
+  client.setQueryData(["mobile", "traveler"], { user_id: 10 });
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Location />
         <Routes>
+          <Route path="/trips" element={<h1>Trips</h1>} />
           <Route path="/trips/new" element={<NewTripFlow />} />
           <Route path="/trips/:id/plan" element={<TripPlanner />} />
         </Routes>
@@ -72,6 +80,33 @@ function open(path = "/trips/42/plan") {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  plan.name = "Ridge trip";
+  plan.user_id = 10;
+  role = { isOwner: false, role: null };
+  // The server keeps what it is sent, as the real endpoints do, and refuses an
+  // order that isn't exactly the day's stops.
+  put.mockImplementation(
+    (
+      url: string,
+      body: { name?: string; date?: string; activityIds?: number[] },
+    ) => {
+      if (url === "/travel_plan/edit_plan/42" && body.name) plan.name = body.name;
+      const ids = url === "/travel_plan/plans/42/order" ? body.activityIds : null;
+      if (ids) {
+        const day = activities
+          .filter((a) => a.target_date === body.date)
+          .map((a) => a.activity_id);
+        if (day.length !== ids.length || day.some((id) => !ids.includes(id)))
+          return Promise.reject({ response: { status: 400 } });
+        activities = activities.map((a) =>
+          ids.includes(a.activity_id)
+            ? { ...a, sort_order: ids.indexOf(a.activity_id) }
+            : a,
+        );
+      }
+      return { data: body };
+    },
+  );
   activities = [2, 1].map((id) => ({
     activity_id: id,
     business_id: id,
@@ -84,6 +119,7 @@ beforeEach(() => {
   get.mockImplementation((url: string, { params } = { params: undefined }) => {
     if (url === "/travel_plan/plans/42") return { data: plan };
     if (url === "/travel_plan/activities/42") return { data: activities };
+    if (url === "/travel_plan/42/user-role") return { data: role };
     if (url === "/map/route")
       return {
         data: {
@@ -108,6 +144,21 @@ beforeEach(() => {
     return { data: created };
   });
 });
+afterEach(() => {
+  act(() => undoTripDeletion());
+  vi.useRealTimers();
+});
+// Jump a debounce; everything else keeps running in real time.
+function jumpableClock() {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ["setTimeout", "clearTimeout"],
+  });
+  return (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+}
 const order = () =>
   within(screen.getByRole("list", { name: "Planned stops" }))
     .getAllByRole("listitem")
@@ -327,4 +378,402 @@ it("shows estimated legs while a road route is unavailable", async () => {
   open();
   await screen.findByText("≈ 2.2 km · 4 min");
   expect(screen.getByText("≈ 2.2 km")).toBeVisible();
+});
+it("saves a reordered day once, with that day's stops in their new order", async () => {
+  const wait = jumpableClock();
+  activities = [
+    ...activities,
+    {
+      activity_id: 3,
+      business_id: 3,
+      name: "Vista Inn",
+      sort_order: 3,
+      target_date: plan.start_date,
+      notes: "dinner",
+    },
+    {
+      activity_id: 4,
+      business_id: 1,
+      name: "Lake Park",
+      sort_order: 0,
+      target_date: plan.end_date,
+      notes: "morning",
+    },
+  ];
+  open();
+  await screen.findByText("Vista Inn");
+  const up = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Move Vista Inn up" }));
+  up();
+  await waitFor(() =>
+    expect(order()).toEqual(["Lake Park", "Vista Inn", "Ridge Café"]),
+  );
+  wait(400);
+  up();
+  await waitFor(() =>
+    expect(order()).toEqual(["Vista Inn", "Lake Park", "Ridge Café"]),
+  );
+  // The second nudge restarted the wait: nothing is sent mid-gesture.
+  wait(400);
+  expect(put).not.toHaveBeenCalled();
+  wait(300);
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put).toHaveBeenCalledWith("/travel_plan/plans/42/order", {
+    date: plan.start_date,
+    activityIds: [3, 1, 2],
+  });
+  // The saved order survives the refetch that follows, and is not sent again.
+  await waitFor(() =>
+    expect(
+      get.mock.calls.filter(([url]) => url === "/travel_plan/activities/42")
+        .length,
+    ).toBeGreaterThan(1),
+  );
+  wait(2_000);
+  expect(order()).toEqual(["Vista Inn", "Lake Park", "Ridge Café"]);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("te_planner_order_42")).toBeNull();
+});
+it("puts the stops back and says so quietly when the order can't be saved", async () => {
+  const wait = jumpableClock();
+  put.mockRejectedValue(new Error("offline"));
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  fireEvent.click(screen.getByRole("button", { name: "Move Ridge Café up" }));
+  await waitFor(() => expect(order()).toEqual(["Ridge Café", "Lake Park"]));
+  wait(700);
+  expect(
+    await screen.findByText(/Couldn’t save the new order/),
+  ).toBeVisible();
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/Couldn’t save the new order/)).not.toBeInTheDocument();
+});
+it("forgets an order an earlier build kept on the device", async () => {
+  localStorage.setItem("te_planner_order_42", JSON.stringify({ [plan.start_date]: [2, 1] }));
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(localStorage.getItem("te_planner_order_42")).toBeNull();
+});
+async function openMenu(item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Trip options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+it("renames the trip from the menu and shows the new name", async () => {
+  open();
+  await openMenu("Rename");
+  expect(screen.getByRole("dialog", { name: "Rename trip" })).toBeVisible();
+  const field = screen.getByRole("textbox", { name: "Trip name" });
+  expect(field).toHaveValue("Ridge trip");
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "  Ridge weekend  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByRole("heading", { name: "Ridge weekend" }),
+  ).toBeVisible();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(put).toHaveBeenCalledWith("/travel_plan/edit_plan/42", {
+    name: "Ridge weekend",
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // Focus returns once React has finished taking the sheet away.
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Trip options" })).toHaveFocus(),
+  );
+  // The planner reads the trip again, and the new name holds.
+  await waitFor(() =>
+    expect(
+      get.mock.calls.filter(([url]) => url === "/travel_plan/plans/42").length,
+    ).toBeGreaterThan(1),
+  );
+  expect(screen.getByRole("heading", { name: "Ridge weekend" })).toBeVisible();
+});
+it("asks for a name of 1 to 200 characters before saving, and skips an unchanged one", async () => {
+  open();
+  await openMenu("Rename");
+  const field = screen.getByRole("textbox", { name: "Trip name" });
+  const save = screen.getByRole("button", { name: "Save" });
+  fireEvent.change(field, { target: { value: "   " } });
+  fireEvent.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Enter a name for this trip.",
+  );
+  expect(field).toBeInvalid();
+  expect(field).toHaveAccessibleDescription(/Enter a name for this trip\./);
+  fireEvent.change(field, { target: { value: "x".repeat(201) } });
+  expect(screen.getByText("201 of 200")).toBeVisible();
+  fireEvent.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Shorten the name to 200 characters or fewer.",
+  );
+  fireEvent.change(field, { target: { value: "x".repeat(200) } });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Ridge trip" } });
+  fireEvent.click(save);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+});
+it("keeps the typed name when the rename fails", async () => {
+  put.mockRejectedValue(new Error("offline"));
+  open();
+  await openMenu("Rename");
+  const field = screen.getByRole("textbox", { name: "Trip name" });
+  fireEvent.change(field, { target: { value: "Ridge weekend" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t rename this trip.",
+  );
+  expect(field).toHaveValue("Ridge weekend");
+  expect(screen.getByRole("heading", { name: "Ridge trip" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+it("deletes the trip from the menu after confirming, then returns to Trips", async () => {
+  open();
+  await openMenu("Delete trip");
+  expect(
+    screen.getByRole("alertdialog", { name: "Delete “Ridge trip”?" }),
+  ).toHaveTextContent("This removes all its stops.");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Page")).toHaveTextContent("/trips/42/plan");
+  await openMenu("Delete trip");
+  fireEvent.click(screen.getByRole("button", { name: "Delete trip" }));
+  expect(await screen.findByRole("heading", { name: "Trips" })).toBeVisible();
+  expect(screen.getByLabelText("Page")).toHaveTextContent(/^\/trips$/);
+  // Trips owns the Undo window, so nothing has been sent yet.
+  expect(remove).not.toHaveBeenCalled();
+});
+it("closes the menu on Escape and opens budget and party size from it", async () => {
+  open();
+  const more = await screen.findByRole("button", { name: "Trip options" });
+  fireEvent.click(more);
+  expect(more).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowUp" });
+  expect(screen.getByRole("menuitem", { name: "Delete trip" })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(more).toHaveFocus();
+  await openMenu("Budget and party size");
+  expect(screen.getByLabelText("Party size")).toHaveValue(3);
+  expect(screen.getByText("Budget and party size are saved on this device.")).toBeVisible();
+});
+// Three stops on day one, in the order Lake Park, Ridge Café, Vista Inn.
+function threeStops() {
+  activities = [
+    ...activities,
+    {
+      activity_id: 3,
+      business_id: 3,
+      name: "Vista Inn",
+      sort_order: 3,
+      target_date: plan.start_date,
+      notes: "dinner",
+    },
+  ];
+}
+const vistaUp = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Move Vista Inn up" }));
+const orderSaves = () =>
+  put.mock.calls
+    .filter(([url]) => url === "/travel_plan/plans/42/order")
+    .map(([, body]) => body.activityIds);
+const stopReads = () =>
+  get.mock.calls.filter(([url]) => url === "/travel_plan/activities/42").length;
+
+it.each([
+  { as: "Viewer", reorder: false, rename: false },
+  { as: "Editor", reorder: true, rename: false },
+  { as: "Admin", reorder: true, rename: true },
+])(
+  "offers a participant only what a $as may do",
+  async ({ as, reorder, rename }) => {
+    plan.user_id = 77;
+    role = { isOwner: false, role: as };
+    open();
+    await screen.findByText("3.6 km · 6 min");
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith("/travel_plan/42/user-role"),
+    );
+    await act(async () => {});
+    const controls = [
+      screen.queryByRole("button", { name: "Move Ridge Café up" }),
+      screen.queryByRole("button", { name: "Move Lake Park down" }),
+      screen.queryByRole("button", { name: "Drag to reorder Lake Park" }),
+    ];
+    if (reorder) {
+      for (const control of controls) expect(control).toBeInTheDocument();
+      fireEvent.click(controls[0]!);
+      await waitFor(() => expect(orderSaves()).toEqual([[2, 1]]), {
+        timeout: 2_000,
+      });
+    } else {
+      for (const control of controls) expect(control).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(
+      rename ? ["Rename", "Budget and party size"] : ["Budget and party size"],
+    );
+    expect(screen.getByRole("menu").querySelector("hr")).toBeNull();
+  },
+);
+it("offers the owner Rename, Delete and reordering without asking for a role", async () => {
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  expect(
+    screen.getByRole("button", { name: "Move Ridge Café up" }),
+  ).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+  expect(
+    screen.getAllByRole("menuitem").map((item) => item.textContent),
+  ).toEqual(["Rename", "Budget and party size", "Delete trip"]);
+  expect(get).not.toHaveBeenCalledWith("/travel_plan/42/user-role");
+});
+it("keeps Rename and Delete reachable offline, dimmed, saying why", async ({
+  onTestFinished,
+}) => {
+  // Whatever happens here, the next test starts online.
+  onTestFinished(() => {
+    fireEvent(window, new Event("online"));
+  });
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  fireEvent(window, new Event("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+  const rename = screen.getByRole("menuitem", { name: "Rename" });
+  const remove = screen.getByRole("menuitem", { name: "Delete trip" });
+  for (const item of [rename, remove]) {
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).not.toBeDisabled();
+    expect(item).toHaveAccessibleDescription(
+      "Rename and Delete need a connection.",
+    );
+  }
+  expect(
+    screen.getByRole("menuitem", { name: "Budget and party size" }),
+  ).not.toHaveAttribute("aria-disabled");
+  // Focus lands on it and the arrow keys stop there, but it does nothing.
+  expect(rename).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+  expect(remove).toHaveFocus();
+  fireEvent.click(rename);
+  fireEvent.click(remove);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("menu")).toBeVisible();
+  fireEvent(window, new Event("online"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  expect(screen.getByRole("dialog", { name: "Rename trip" })).toBeVisible();
+});
+it("saves a nudge made while the last order is still being saved", async () => {
+  const wait = jumpableClock();
+  threeStops();
+  let land = () => {};
+  put.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        land = () => resolve({ data: {} });
+      }),
+  );
+  open();
+  await screen.findByText("Vista Inn");
+  vistaUp();
+  wait(700);
+  await waitFor(() => expect(orderSaves()).toEqual([[1, 3, 2]]));
+  // The first save is on its way. The second nudge waits for it to land.
+  vistaUp();
+  await waitFor(() =>
+    expect(order()).toEqual(["Vista Inn", "Lake Park", "Ridge Café"]),
+  );
+  wait(700);
+  expect(orderSaves()).toEqual([[1, 3, 2]]);
+  const reads = stopReads();
+  await act(async () => land());
+  await waitFor(() =>
+    expect(orderSaves()).toEqual([
+      [1, 3, 2],
+      [3, 1, 2],
+    ]),
+  );
+  // The refetch that follows shows what the server kept: the newer order.
+  await waitFor(() => expect(stopReads()).toBeGreaterThan(reads));
+  wait(2_000);
+  expect(order()).toEqual(["Vista Inn", "Lake Park", "Ridge Café"]);
+  expect(orderSaves()).toHaveLength(2);
+  expect(screen.queryByText(/Couldn’t save the new order/)).not.toBeInTheDocument();
+});
+it("saves the order when the Traveler leaves before the wait is over", async () => {
+  const wait = jumpableClock();
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  fireEvent.click(screen.getByRole("button", { name: "Move Ridge Café up" }));
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  // No time has passed: leaving sent it, not the 600 ms timer.
+  expect(orderSaves()).toEqual([[2, 1]]);
+  expect(await screen.findByRole("heading", { name: "Trips" })).toBeVisible();
+  wait(2_000);
+  expect(orderSaves()).toHaveLength(1);
+  expect(activities.map((a) => [a.activity_id, a.sort_order])).toEqual([
+    [2, 0],
+    [1, 1],
+  ]);
+});
+it("keeps the Traveler's order when the day's stops changed elsewhere", async () => {
+  const wait = jumpableClock();
+  threeStops();
+  open();
+  await screen.findByText("Vista Inn");
+  vistaUp();
+  vistaUp();
+  await waitFor(() =>
+    expect(order()).toEqual(["Vista Inn", "Lake Park", "Ridge Café"]),
+  );
+  // Meanwhile another device removes Ridge Café.
+  activities = activities.filter((a) => a.activity_id !== 2);
+  const reads = stopReads();
+  wait(700);
+  // Refused, read again, and sent once more without the stop that is gone.
+  await waitFor(() =>
+    expect(orderSaves()).toEqual([
+      [3, 1, 2],
+      [3, 1],
+    ]),
+  );
+  expect(stopReads()).toBeGreaterThan(reads);
+  await waitFor(() => expect(order()).toEqual(["Vista Inn", "Lake Park"]));
+  wait(2_000);
+  expect(order()).toEqual(["Vista Inn", "Lake Park"]);
+  expect(orderSaves()).toHaveLength(2);
+  expect(activities.map((a) => [a.activity_id, a.sort_order])).toEqual([
+    [1, 1],
+    [3, 0],
+  ]);
+  expect(screen.queryByText(/Couldn’t save the new order/)).not.toBeInTheDocument();
+});
+it("puts the stops back when the order is refused a second time", async () => {
+  const wait = jumpableClock();
+  put.mockRejectedValue({ response: { status: 400 } });
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  fireEvent.click(screen.getByRole("button", { name: "Move Ridge Café up" }));
+  await waitFor(() => expect(order()).toEqual(["Ridge Café", "Lake Park"]));
+  wait(700);
+  expect(
+    await screen.findByText(/Couldn’t save the new order/),
+  ).toBeVisible();
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  // One retry, no more.
+  wait(2_000);
+  expect(orderSaves()).toEqual([
+    [2, 1],
+    [2, 1],
+  ]);
 });

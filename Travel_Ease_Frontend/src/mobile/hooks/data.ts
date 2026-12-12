@@ -2,14 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api, { businessApi, type AuthUser } from "../../services/api";
 import { endpoints } from "../../config/api";
 import type { Activity, Draft, Plan, TripRequest } from "../domain";
+import { useTripDeletion } from "./tripDeletion";
 
 const routes = endpoints.travelPlan;
 const plansKey = ["mobile", "plans"];
+const travelerKey = ["mobile", "traveler"];
 const activitiesKey = (id: number) => ["mobile", "activities", id];
 
 export function useDemoTraveler() {
   return useQuery({
-    queryKey: ["mobile", "traveler"],
+    queryKey: travelerKey,
     retry: false,
     staleTime: Infinity,
     networkMode: "always",
@@ -47,8 +49,13 @@ export function useDirectory() {
   });
 }
 export function usePlans(group: "plans" | "ongoing" | "previous" = "plans") {
+  // A refetch during the Undo window must not bring a deleted trip back.
+  const { hidden } = useTripDeletion();
   return useQuery({
     queryKey: [...plansKey, group],
+    select: hidden.length
+      ? (plans: Plan[]) => plans.filter((plan) => !hidden.includes(plan.id))
+      : undefined,
     queryFn: async () => {
       const plans: Plan[] = [];
       for (let page = 1; ; page++) {
@@ -69,6 +76,69 @@ export function usePlan(id: number) {
   return useQuery({
     queryKey: ["mobile", "plan", id],
     queryFn: async () => (await api.get<Plan>(routes.byId(id))).data,
+  });
+}
+
+/** What the server lets this Traveler do to a Travel Plan. */
+export interface TripAccess {
+  /** The owner only. */
+  canDelete: boolean;
+  /** The owner or an Admin. */
+  canRename: boolean;
+  /** Whoever may add and remove stops: the owner, an Admin or an Editor. */
+  canReorder: boolean;
+}
+const access = (canDelete: boolean, canRename: boolean, canReorder: boolean) =>
+  ({ canDelete, canRename, canReorder }) satisfies TripAccess;
+const roles = {
+  owner: access(true, true, true),
+  Admin: access(false, true, true),
+  Editor: access(false, false, true),
+  none: access(false, false, false),
+};
+
+// Offer only what the server will accept. The owner is known from the plan;
+// anyone else, or a list row that leaves the owner out, asks for their role.
+// Until that answers nothing is offered.
+export function useTripAccess(plan?: Pick<Plan, "id" | "user_id">): TripAccess {
+  const cache = useQueryClient();
+  // The demo session is settled before any screen is shown.
+  const traveler = cache.getQueryData<AuthUser>(travelerKey)?.user_id;
+  const owns = plan?.user_id != null && plan.user_id === traveler;
+  const { data } = useQuery({
+    queryKey: ["mobile", "role", plan?.id],
+    enabled: !!plan && !owns,
+    staleTime: 300_000,
+    queryFn: async () =>
+      (
+        await api.get<{ isOwner?: boolean; role?: string | null }>(
+          `${routes.base}/${plan!.id}/user-role`,
+        )
+      ).data,
+  });
+  if (owns || data?.isOwner === true) return roles.owner;
+  return data?.role === "Admin" || data?.role === "Editor"
+    ? roles[data.role]
+    : roles.none;
+}
+export function useRenamePlan(id: number) {
+  const cache = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (name: string) => {
+      await api.put(routes.editPlan(id), { name });
+      return name;
+    },
+    onSuccess: (name) => {
+      cache.setQueryData<Plan>(["mobile", "plan", id], (plan) =>
+        plan ? { ...plan, name } : plan,
+      );
+      cache.setQueriesData<Plan[]>({ queryKey: plansKey }, (plans) =>
+        plans?.map((plan) => (plan.id === id ? { ...plan, name } : plan)),
+      );
+      void cache.invalidateQueries({ queryKey: ["mobile", "plan", id] });
+      void cache.invalidateQueries({ queryKey: plansKey });
+    },
   });
 }
 export function useActivities(id: number) {

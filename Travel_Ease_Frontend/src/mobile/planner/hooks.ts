@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useMutation,
   useQueries,
@@ -7,18 +7,23 @@ import {
 } from "@tanstack/react-query";
 import { endpoints } from "../../config/api";
 import api from "../../services/api";
-import { dayLabel, timeline, type Business, type Activity } from "../domain";
+import {
+  datePart,
+  dayLabel,
+  timeline,
+  type Business,
+  type Activity,
+} from "../domain";
 import { useActivities, useDirectory, usePlan } from "../hooks/data";
 import {
   businessCoords,
+  dropLegacyPlanOrder,
   isValidLatLng,
-  loadPlanOrder,
   loadPlanPrefs,
   mergeRoadRoute,
   parseSlot,
   reorderList,
   routeCacheKey,
-  savePlanOrder,
   savePlanPrefs,
   stopCoordinates,
 } from "./helpers";
@@ -39,6 +44,27 @@ const routes = endpoints.travelPlan;
 const emptyDirectory: Business[] = [];
 const emptyActivities: Activity[] = [];
 const ROUTE_STALE_TIME_MS = 30 * 60 * 1000;
+// Long enough to fold a run of nudges into one request, short enough to land
+// before the Traveler leaves the planner.
+export const ORDER_SAVE_DELAY_MS = 600;
+
+interface OrderSave {
+  /** The order the server last acknowledged for this day. */
+  saved: number[];
+  /** The order the Traveler left the day in. */
+  want: number[];
+  busy: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+const sameOrder = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((id, index) => id === b[index]);
+// Stops removed or added since the drag are not the drag's to place.
+const placeOrder = (want: readonly number[], current: readonly number[]) => [
+  ...want.filter((id) => current.includes(id)),
+  ...current.filter((id) => !want.includes(id)),
+];
+const byOrder = (a: PlannerActivity, b: PlannerActivity) =>
+  (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.activity_id - b.activity_id;
 
 /**
  * Fetches road routes for each leg using TanStack Query cached per coordinate pair.
@@ -93,21 +119,164 @@ export interface DeletedStopSnapshot {
  * Loads a Travel Plan, its Activities (grouped by target_date with sort_order),
  * the Tagaytay business directory, lodging metadata, and planner mutations.
  */
-export function usePlanDays(planId: number) {
+export function usePlanDays(
+  planId: number,
+  options: { onOrderError?: () => void } = {},
+) {
   const client = useQueryClient();
   const planQuery = usePlan(planId);
   const activitiesQuery = useActivities(planId);
   const directoryQuery = useDirectory();
 
-  const [orderOverrides, setOrderOverrides] = useState<
-    Record<string, number[]>
-  >(() => loadPlanOrder(planId));
   const [prefs, setPrefs] = useState<PlannerPrefs>(() => loadPlanPrefs(planId));
 
   useEffect(() => {
-    setOrderOverrides(loadPlanOrder(planId));
     setPrefs(loadPlanPrefs(planId));
+    dropLegacyPlanOrder(planId);
   }, [planId]);
+
+  // Stop order is the server's sort_order, shown from the Activities cache.
+  // A reorder repaints the cache at once and is saved per day, debounced.
+  const orderSaves = useRef(new Map<string, OrderSave>());
+  const onOrderError = useRef(options.onOrderError);
+  useEffect(() => {
+    onOrderError.current = options.onOrderError;
+  });
+
+  const dayIds = useCallback(
+    (date: string) =>
+      (
+        client.getQueryData<PlannerActivity[]>([
+          "mobile",
+          "activities",
+          planId,
+        ]) ?? []
+      )
+        .filter((a) => datePart(a.target_date) === date)
+        .sort(byOrder)
+        .map((a) => a.activity_id),
+    [client, planId],
+  );
+
+  const paintOrder = useCallback(
+    (ids: readonly number[]) => {
+      const rank = new Map(ids.map((id, index) => [id, index]));
+      client.setQueryData<PlannerActivity[]>(
+        ["mobile", "activities", planId],
+        (prev = []) =>
+          prev.map((a) =>
+            rank.has(a.activity_id)
+              ? { ...a, sort_order: rank.get(a.activity_id)! }
+              : a,
+          ),
+      );
+    },
+    [client, planId],
+  );
+
+  // While an order is unsaved the server still holds the old one, so a refetch
+  // would undo the Traveler's drag. The save refetches when it settles.
+  const refreshActivities = useCallback(() => {
+    if (orderSaves.current.size) return Promise.resolve();
+    return client.invalidateQueries({
+      queryKey: ["mobile", "activities", planId],
+    });
+  }, [client, planId]);
+
+  // The server refused an order because the day no longer holds the stops this
+  // device knew of. Read the stops again and lay every unsaved order over them.
+  const reloadStops = useCallback(async () => {
+    try {
+      const { data } = await api.get<PlannerActivity[]>(
+        routes.activities(planId),
+      );
+      if (!Array.isArray(data)) return false;
+      client.setQueryData(["mobile", "activities", planId], data);
+      for (const [date, entry] of orderSaves.current) {
+        entry.saved = dayIds(date);
+        paintOrder(placeOrder(entry.want, entry.saved));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [client, dayIds, paintOrder, planId]);
+
+  const sendOrder = useCallback(
+    async (date: string) => {
+      const saves = orderSaves.current;
+      const entry = saves.get(date);
+      // A running save picks up the newer order when it lands.
+      if (!entry || entry.busy) return;
+      clearTimeout(entry.timer);
+      entry.timer = undefined;
+      entry.busy = true;
+      for (let reloaded = false; ; ) {
+        const current = dayIds(date);
+        const ids = placeOrder(entry.want, current);
+        entry.want = ids;
+        if (!sameOrder(ids, current)) paintOrder(ids);
+        if (sameOrder(ids, entry.saved)) break;
+        try {
+          await api.put(`${routes.byId(planId)}/order`, {
+            date,
+            activityIds: ids,
+          });
+          entry.saved = ids;
+          reloaded = false;
+        } catch (error) {
+          // A 400 means the day's stops changed elsewhere. Keep the Traveler's
+          // order for the stops that remain and try once more.
+          const stale =
+            (error as { response?: { status?: number } })?.response?.status ===
+            400;
+          reloaded = stale && !reloaded && (await reloadStops());
+          // Otherwise put the day back, if this is still the order on screen.
+          if (!reloaded && !entry.timer && sameOrder(entry.want, ids)) {
+            paintOrder(entry.saved);
+            entry.want = entry.saved;
+            onOrderError.current?.();
+          }
+        }
+        // A newer drag is still settling; its own timer sends it.
+        if (entry.timer) break;
+      }
+      entry.busy = false;
+      if (entry.timer) return;
+      saves.delete(date);
+      await refreshActivities();
+    },
+    [dayIds, paintOrder, planId, refreshActivities, reloadStops],
+  );
+
+  const requestOrder = useCallback(
+    (date: string, want: number[], delay: number) => {
+      const saves = orderSaves.current;
+      let entry = saves.get(date);
+      if (!entry) {
+        entry = { saved: dayIds(date), want, busy: false };
+        saves.set(date, entry);
+      }
+      entry.want = want;
+      void client.cancelQueries({ queryKey: ["mobile", "activities", planId] });
+      paintOrder(want);
+      clearTimeout(entry.timer);
+      const pending = entry;
+      pending.timer = setTimeout(() => {
+        pending.timer = undefined;
+        void sendOrder(date);
+      }, delay);
+    },
+    [client, dayIds, paintOrder, planId, sendOrder],
+  );
+
+  // Leaving within the debounce still saves the order.
+  useEffect(() => {
+    const saves = orderSaves.current;
+    return () => {
+      for (const [date, entry] of saves) if (entry.timer) void sendOrder(date);
+    };
+  }, [sendOrder]);
 
   const plan: PlannerPlan | undefined = planQuery.data;
   const rawActivities: PlannerActivity[] =
@@ -170,24 +339,7 @@ export function usePlanDays(planId: number) {
     const groups = timeline(plan, rawActivities);
     if (!groups.length) groups.push({ date: "", items: [] });
     return groups.map(({ date, items: list }, idx) => {
-      const customOrder = orderOverrides[date];
-      const rank = customOrder
-        ? new Map(customOrder.map((id, pos) => [id, pos]))
-        : null;
-
-      const sorted = [...list].sort((a, b) => {
-        if (rank) {
-          const ra = rank.get(a.activity_id);
-          const rb = rank.get(b.activity_id);
-          if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
-          if (ra !== undefined && rb === undefined) return -1;
-          if (ra === undefined && rb !== undefined) return 1;
-        }
-        const sa = a.sort_order ?? 0;
-        const sb = b.sort_order ?? 0;
-        if (sa !== sb) return sa - sb;
-        return a.activity_id - b.activity_id;
-      });
+      const sorted = [...list].sort(byOrder);
 
       let visitCounter = 0;
       const stops: PlannerStop[] = sorted.map((activity) => {
@@ -222,7 +374,7 @@ export function usePlanDays(planId: number) {
         stops,
       };
     });
-  }, [plan, rawActivities, orderOverrides, businessMap]);
+  }, [plan, rawActivities, businessMap]);
 
   const partySize = prefs.partySize ?? plan?.max_slots ?? plan?.slots ?? 2;
   const dailyBudgetPhp = prefs.dailyBudgetPhp ?? null;
@@ -246,27 +398,18 @@ export function usePlanDays(planId: number) {
       });
       return data;
     },
-    onSuccess: async (created, input) => {
-      const key = ["mobile", "activities", planId];
+    onSuccess: async (created) => {
       if (created && created.activity_id) {
-        client.setQueryData<PlannerActivity[]>(key, (prev = []) => {
-          if (prev.some((a) => a.activity_id === created.activity_id))
-            return prev;
-          return [...prev, created];
-        });
-        if (orderOverrides[input.targetDate]) {
-          const nextOrder = {
-            ...orderOverrides,
-            [input.targetDate]: [
-              ...orderOverrides[input.targetDate],
-              created.activity_id,
-            ],
-          };
-          setOrderOverrides(nextOrder);
-          savePlanOrder(planId, nextOrder);
-        }
+        client.setQueryData<PlannerActivity[]>(
+          ["mobile", "activities", planId],
+          (prev = []) => {
+            if (prev.some((a) => a.activity_id === created.activity_id))
+              return prev;
+            return [...prev, created];
+          },
+        );
       }
-      await client.invalidateQueries({ queryKey: key });
+      await refreshActivities();
     },
   });
 
@@ -310,9 +453,7 @@ export function usePlanDays(planId: number) {
       }
     },
     onSettled: () => {
-      void client.invalidateQueries({
-        queryKey: ["mobile", "activities", planId],
-      });
+      void refreshActivities();
     },
   });
 
@@ -350,46 +491,29 @@ export function usePlanDays(planId: number) {
           ...prev.filter((a) => a.activity_id !== restoredId),
           created,
         ]);
-        const day = days.find((d) => d.date === snapshot.date);
-        const ids = (day?.stops ?? []).map((s) => s.activity.activity_id);
-        const filtered = ids.filter((id) => id !== restoredId);
-        const insertAt = Math.min(Math.max(0, snapshot.index), filtered.length);
-        filtered.splice(insertAt, 0, restoredId);
-        const nextOrder = { ...orderOverrides, [snapshot.date]: filtered };
-        setOrderOverrides(nextOrder);
-        savePlanOrder(planId, nextOrder);
+        // The server appends a recreated stop; move it back where it was.
+        const ids = dayIds(snapshot.date).filter((id) => id !== restoredId);
+        ids.splice(Math.min(Math.max(0, snapshot.index), ids.length), 0, restoredId);
+        if (snapshot.date) return requestOrder(snapshot.date, ids, 0);
+        paintOrder(ids);
       }
-      await client.invalidateQueries({ queryKey: key });
+      await refreshActivities();
     },
   });
 
   /**
-   * Reorder stops within a day.
-   * Note: Backend editActivitySchema/activity_edit does not currently accept sort_order,
-   * so we update React Query cache and persist per-day order in localStorage.
+   * Reorder stops within a dated day. The list moves at once; the day's full
+   * order is saved once the Traveler stops nudging it.
    */
   const reorderDay = useCallback(
     (date: string, fromIndex: number, toIndex: number) => {
       const day = days.find((d) => d.date === date);
-      if (!day) return;
-      const reordered = reorderList(day.stops, fromIndex, toIndex);
-      const ids = reordered.map((s) => s.activity.activity_id);
-      const nextOrder = { ...orderOverrides, [date]: ids };
-      setOrderOverrides(nextOrder);
-      savePlanOrder(planId, nextOrder);
-
-      const orderById = new Map(ids.map((id, idx) => [id, idx + 1]));
-      client.setQueryData<PlannerActivity[]>(
-        ["mobile", "activities", planId],
-        (prev = []) =>
-          prev.map((a) =>
-            orderById.has(a.activity_id)
-              ? { ...a, sort_order: orderById.get(a.activity_id)! }
-              : a,
-          ),
-      );
+      if (!day || !date) return;
+      const before = day.stops.map((s) => s.activity.activity_id);
+      const ids = reorderList(before, fromIndex, toIndex);
+      if (!sameOrder(before, ids)) requestOrder(date, ids, ORDER_SAVE_DELAY_MS);
     },
-    [days, orderOverrides, planId, client],
+    [days, requestOrder],
   );
 
   const refetch = useCallback(() => {

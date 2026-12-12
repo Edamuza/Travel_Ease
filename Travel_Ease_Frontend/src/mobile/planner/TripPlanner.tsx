@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSheet } from "../gestures/useSheet";
 import {
   useNavigate,
@@ -19,9 +20,13 @@ import {
   Plus,
   Undo2,
   WifiOff,
+  X,
 } from "lucide-react";
 import { planTitle, type Business } from "../domain";
 import { Failure, Loading, Screen } from "../components/Chrome";
+import { DeleteTripSheet, RenameTripSheet } from "../components/TripSheets";
+import { useTripAccess } from "../hooks/data";
+import { deleteTripWithUndo } from "../hooks/tripDeletion";
 import {
   TAGAYTAY_CENTER,
   buildLegs,
@@ -38,6 +43,7 @@ import { PlannerMap } from "./PlannerMap";
 import { PlannerSearch } from "./PlannerSearch";
 import { StopCard } from "./StopCard";
 import { StopPreview } from "./StopPreview";
+import { TripMenu } from "./TripMenu";
 import type {
   PlannerStop,
   SearchResultItem,
@@ -67,6 +73,8 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   const { state } = useLocation();
   const [searchParams] = useSearchParams();
   const resolvedPlanId = planId ?? Number(params.id);
+  const client = useQueryClient();
+  const [orderError, setOrderError] = useState(false);
 
   const {
     plan,
@@ -86,7 +94,8 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     deleteStop,
     restoreStop,
     reorderDay,
-  } = usePlanDays(resolvedPlanId);
+  } = usePlanDays(resolvedPlanId, { onOrderError: () => setOrderError(true) });
+  const access = useTripAccess(plan);
 
   const [selectedDate, setSelectedDate] = useState<string | undefined>(
     state?.added,
@@ -107,6 +116,10 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   const [chosenSlot, setChosenSlot] = useState<SlotName | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tripSheet, setTripSheet] = useState<"rename" | "delete" | null>(null);
+  const [notice, setNotice] = useState("");
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [deletedSnapshot, setDeletedSnapshot] =
     useState<DeletedStopSnapshot | null>(null);
   const saving =
@@ -178,6 +191,10 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   const editable = plan?.status === "Draft" && !isOffline;
   const searching = searchOpen && editable;
   const slot = chosenSlot ?? suggestSlot(activeDay.stops);
+  function reorder(from: number, to: number) {
+    setOrderError(false);
+    reorderDay(activeDay.date, from, to);
+  }
   function openSearch() {
     setInitialBusinessId(0);
     setChosenSlot(null);
@@ -427,11 +444,16 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           </strong>
           <div className="te-tools">
             <button
+              ref={menuButton}
               type="button"
               className="te-round te-glass"
-              aria-label="Trip budget and party size"
-              aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen((open) => !open)}
+              aria-label="Trip options"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                setSettingsOpen(false);
+                setMenuOpen((open) => !open);
+              }}
             >
               <MoreHorizontal aria-hidden="true" />
             </button>
@@ -439,7 +461,27 @@ export function TripPlanner({ planId }: TripPlannerProps) {
         </nav>
 
         {settingsOpen && (
-          <div className="te-planner-settings te-glass">
+          <div
+            className="te-planner-settings te-glass"
+            role="group"
+            aria-labelledby="te-planner-settings-title"
+          >
+            <div className="te-planner-sheet-row">
+              <h2 id="te-planner-settings-title" className="te-planner-sheet-title">
+                Budget and party size
+              </h2>
+              <button
+                type="button"
+                className="te-planner-btn te-planner-btn-icon"
+                aria-label="Close budget and party size"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  menuButton.current?.focus();
+                }}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
             <label>
               Party size
               <input
@@ -477,10 +519,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
                 }}
               />
             </label>
-            <small>
-              Budget, party size changes and stop order are saved on this
-              device.
-            </small>
+            <small>Budget and party size are saved on this device.</small>
           </div>
         )}
 
@@ -536,12 +575,17 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           <span className="te-planner-grabber-bar" aria-hidden="true" />
         </button>
 
-        {error && (
+        {error ? (
           <div className="te-planner-error" role="alert">
             {error}
             <button onClick={() => setError(null)}>Dismiss</button>
           </div>
-        )}
+        ) : orderError ? (
+          <div className="te-planner-error" role="status">
+            Couldn’t save the new order. Your stops are back as they were.
+            <button onClick={() => setOrderError(false)}>Dismiss</button>
+          </div>
+        ) : null}
         {!searching && (
           <div data-sheet-head className="te-planner-sheet-head">
             <div className="te-planner-sheet-row">
@@ -632,20 +676,15 @@ export function TripPlanner({ planId }: TripPlannerProps) {
                     index={index}
                     total={activeDay.stops.length}
                     editable={editable && !saving}
+                    canReorder={!!activeDay.date && access.canReorder}
                     selected={stop.activity.activity_id === selectedStopId}
                     outgoingLeg={leg}
                     warnings={warnings.byStopId[stop.activity.activity_id]}
                     legWarnings={leg ? warnings.byLegId[leg.id] : undefined}
                     onSelect={handleCardSelect}
-                    onMoveUp={() =>
-                      reorderDay(activeDay.date, index, index - 1)
-                    }
-                    onMoveDown={() =>
-                      reorderDay(activeDay.date, index, index + 1)
-                    }
-                    onDragReorder={(from, to) =>
-                      reorderDay(activeDay.date, from, to)
-                    }
+                    onMoveUp={() => reorder(index, index - 1)}
+                    onMoveDown={() => reorder(index, index + 1)}
+                    onDragReorder={reorder}
                     onDelete={() => handleDeleteStop(stop, index)}
                     cardRef={(el) => {
                       if (el) {
@@ -674,6 +713,54 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           </button>
         </div>
       )}
+
+      {menuOpen && (
+        <TripMenu
+          offline={isOffline}
+          canRename={access.canRename}
+          canDelete={access.canDelete}
+          onClose={() => {
+            setMenuOpen(false);
+            menuButton.current?.focus();
+          }}
+          onRename={() => {
+            setMenuOpen(false);
+            setTripSheet("rename");
+          }}
+          onBudget={() => {
+            setMenuOpen(false);
+            setSettingsOpen(true);
+          }}
+          onDelete={() => {
+            setMenuOpen(false);
+            setTripSheet("delete");
+          }}
+        />
+      )}
+      {plan && tripSheet === "rename" && (
+        <RenameTripSheet
+          planId={plan.id}
+          title={planTitle(plan)}
+          restore={() => menuButton.current}
+          onClose={() => setTripSheet(null)}
+          onRenamed={(name) => setNotice(`Renamed to ${name}`)}
+        />
+      )}
+      {plan && tripSheet === "delete" && (
+        <DeleteTripSheet
+          title={planTitle(plan)}
+          restore={() => menuButton.current}
+          onCancel={() => setTripSheet(null)}
+          onConfirm={() => {
+            // Trips takes over: the row is already gone and Undo waits there.
+            deleteTripWithUndo(client, plan);
+            navigate("/trips", { replace: true });
+          }}
+        />
+      )}
+      <span className="te-sr" role="status">
+        {notice}
+      </span>
 
       {/* Stop or Search Result Preview Modal */}
       {(previewStop || previewBusiness) && (

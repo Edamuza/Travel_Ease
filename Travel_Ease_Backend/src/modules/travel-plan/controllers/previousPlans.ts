@@ -91,6 +91,7 @@ export async function previous_plans(req: Request, res: Response) {
           where,
           select: {
             travel_plan_id: true,
+            user_id: true,
             name: true,
             start_date: true,
             end_date: true,

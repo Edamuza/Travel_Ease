@@ -23,13 +23,16 @@ import { tripRequestSchema, type TripRequest } from '../schemas/tripRequest.js';
 import { generateDraft } from '../modules/itinerary-generator/index.js';
 import { handlePrismaError } from '../lib/prismaHelpers.js';
 import { authenticateToken, optionalAuth } from '../middleware/auth.js';
-import { requirePlanOwnership, requireActivityAccess } from '../middleware/ownership.js';
+import { requirePlanOwnership, requirePlanEditAccess, requireActivityAccess } from '../middleware/ownership.js';
 import {
   validate,
+  validateParams,
+  idParamSchema,
   createPlanSchema,
   editPlanSchema,
   createActivitySchema,
   editActivitySchema,
+  reorderPlanActivitiesSchema,
   addParticipantSchema,
   updateParticipantSchema,
   joinPlanSchema
@@ -39,6 +42,8 @@ import {
   toggle_activity_priority,
   collaborators_edit,
   create_plan,
+  delete_plan,
+  reorder_plan_activities,
   join_plan,
   plan_edit,
   plans_id,
@@ -74,6 +79,23 @@ const generateRateLimit = createRedisRateLimiter({
 // Public routes (optional auth to show user-specific data like participation status)
 router.get('/public_plans', optionalAuth, public_plans);
 router.post('/quick_join', quick_join); // Search is public, joining requires auth
+
+// Plan management routes (registered before '/:id/...' wildcard routes)
+router.put(
+  '/plans/:id/order',
+  authenticateToken,
+  validateParams(idParamSchema),
+  requirePlanEditAccess,
+  validate(reorderPlanActivitiesSchema),
+  reorder_plan_activities
+);
+router.delete(
+  '/plans/:id',
+  authenticateToken,
+  validateParams(idParamSchema),
+  requirePlanOwnership,
+  delete_plan
+);
 
 // Quick join queue routes (auth required)
 router.post('/request_join', authenticateToken, request_join);

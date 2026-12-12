@@ -23,7 +23,7 @@ export {
   authenticateApiKey,
 } from '../middleware/auth.js';
 export { errorHandler } from '../middleware/errorHandler.js';
-export { requireBusinessOwnership, requirePlanOwnership, requireActivityAccess } from '../middleware/ownership.js';
+export { requireBusinessOwnership, requirePlanOwnership, requirePlanEditAccess, requireActivityAccess } from '../middleware/ownership.js';
 export { requestLogger, minimalRequestLogger, debugRequestLogger } from '../middleware/requestLogger.js';
 export { mapRateLimiter, createMapRateLimiter } from '../middleware/rateLimiter.js';
 

@@ -514,28 +514,15 @@ export function reorderList<T>(
   return next;
 }
 
-const ORDER_PREFIX = "te_planner_order_";
 const PREFS_PREFIX = "te_planner_prefs_";
 
-export function loadPlanOrder(planId: number): Record<string, number[]> {
+// Stop order used to live on the device. The server owns it now, so clear what
+// an earlier build left behind instead of letting it disagree.
+export function dropLegacyPlanOrder(planId: number): void {
   try {
-    const raw = localStorage.getItem(`${ORDER_PREFIX}${planId}`);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
+    localStorage.removeItem(`te_planner_order_${planId}`);
   } catch {
-    return {};
-  }
-}
-
-export function savePlanOrder(
-  planId: number,
-  order: Record<string, number[]>,
-): void {
-  try {
-    localStorage.setItem(`${ORDER_PREFIX}${planId}`, JSON.stringify(order));
-  } catch {
-    // Ignore storage quota / private mode errors
+    // Private mode: nothing was stored.
   }
 }
 

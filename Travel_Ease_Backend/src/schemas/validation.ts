@@ -101,6 +101,35 @@ export const editActivitySchema = z.object({
   target_date: z.string().optional()
 });
 
+const isoCalendarDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+const isValidCalendarDate = (value: string): boolean => {
+  if (!isoCalendarDateRegex.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+};
+
+export const reorderPlanActivitiesSchema = z.object({
+  date: z
+    .string({ required_error: 'Date is required' })
+    .refine(isValidCalendarDate, 'Date must be a valid YYYY-MM-DD date'),
+  activityIds: z
+    .array(
+      z
+        .number()
+        .int('Activity ID must be an integer')
+        .positive('Activity ID must be a positive integer')
+    )
+    .min(1, 'activityIds must contain at least one activity ID')
+    .refine((ids) => new Set(ids).size === ids.length, 'activityIds must not contain duplicates'),
+});
+
+export type ReorderPlanActivitiesInput = z.infer<typeof reorderPlanActivitiesSchema>;
+
 // Business Schemas
 // Price State Machine:
 //   - both null: price not set

@@ -25,6 +25,8 @@ export interface StopCardProps {
   index: number;
   total: number;
   editable: boolean;
+  /** False where an order cannot be saved, such as stops without a date. */
+  canReorder?: boolean;
   selected: boolean;
   outgoingLeg?: RouteLeg;
   warnings?: ReadonlyArray<StopWarning>;
@@ -44,6 +46,7 @@ export function StopCard({
   index,
   total,
   editable,
+  canReorder = true,
   selected,
   outgoingLeg,
   warnings = [],
@@ -81,6 +84,7 @@ export function StopCard({
     outgoingLeg !== undefined &&
     outgoingLeg.durationSeconds > LONG_LEG_WARNING_SECONDS;
 
+  const sortable = editable && canReorder && total > 1;
   const swipeHandlers = swipe.bind(e => {
     const layer = card.current;
     if (!editable || !layer || !(e.target instanceof Element) || e.target.closest("[data-no-swipe]")) return;
@@ -104,7 +108,7 @@ export function StopCard({
   const reorderHandlers = reorder.bind(e => {
     const layer = wrap.current;
     const list = layer?.closest("ol");
-    if (!editable || total < 2 || !layer || !list) return;
+    if (!sortable || !layer || !list) return;
     e.stopPropagation();
     const centers = Array.from(list.querySelectorAll(".te-planner-stop-wrap"), row => {
       const rect = row.getBoundingClientRect();
@@ -141,7 +145,7 @@ export function StopCard({
           className={`te-planner-stop ${selected ? "is-selected" : ""}`}
           {...swipeHandlers}
         >
-          {editable && total > 1 && (
+          {sortable && (
             <button
               type="button"
               data-no-swipe="true"
@@ -203,7 +207,7 @@ export function StopCard({
             </span>
           </button>
 
-          {editable && total > 1 && (
+          {sortable && (
             <div className="te-planner-stop-actions">
               <div className="te-planner-order-col">
                 <button

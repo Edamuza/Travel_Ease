@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-r
 import { Failure, Loading, Tabs } from "./components/Chrome";
 import { useDemoTraveler } from "./hooks/data";
 import Navigation from "./components/Navigation";
+import { TripToast } from "./components/TripSheets";
 import Explore from "./screens/Explore";
 import You from "./screens/You";
 import "./styles/mobile.css";
@@ -71,6 +72,7 @@ export default function MobileApp() {
           </Suspense>
           </Navigation>
           <Tabs />
+          <TripToast />
         </>
       )}
     </div>

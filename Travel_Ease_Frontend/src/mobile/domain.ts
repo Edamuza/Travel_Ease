@@ -15,6 +15,8 @@ export type Business = Pick<
 export interface Plan {
   id: number;
   name: string;
+  /** The owner. A plan read on its own carries it; the trip lists may not. */
+  user_id?: number;
   start_date: string | null;
   end_date: string | null;
   status: string;

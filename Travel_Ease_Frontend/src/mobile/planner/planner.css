@@ -843,15 +843,87 @@
   cursor: pointer;
 }
 
+/* Trip menu: glass that grows out of the “more” button. */
+.te-menu-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+}
+.te-menu {
+  position: absolute;
+  z-index: 7;
+  top: calc(var(--top) + 62px);
+  right: var(--gutter);
+  display: grid;
+  width: max-content;
+  min-width: 244px;
+  max-width: calc(100% - var(--gutter) * 2);
+  padding: 6px;
+  border-radius: 26px;
+  transform-origin: calc(100% - 22px) 0;
+  animation: te-menu-in .26s var(--spring);
+}
+@keyframes te-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(.8);
+  }
+}
+.te-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 0 14px 0 16px;
+  border-radius: 20px;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: left;
+}
+.te-app .te-menu [role="menuitem"]:active {
+  scale: none;
+  opacity: 1;
+  background: var(--soft);
+}
+/* Offline: still focusable, so it can say why it does nothing. */
+.te-app .te-menu [role="menuitem"][aria-disabled="true"] {
+  opacity: .48;
+  background: none;
+  cursor: default;
+}
+.te-menu [role="menuitem"] svg {
+  width: 19px;
+  height: 19px;
+  color: var(--quiet);
+}
+.te-menu .is-danger,
+.te-menu .is-danger svg {
+  color: var(--danger);
+}
+.te-menu hr {
+  margin: 5px 16px;
+  border: 0;
+  border-top: var(--hairline) solid var(--line);
+}
+.te-app .te-menu small {
+  padding: 2px 16px 10px;
+}
+
 /* Settings popover */
 .te-planner-settings {
-  padding: 12px;
+  padding: 8px 12px 12px;
   border-radius: 24px;
   --material: var(--thick);
   display: grid;
   gap: 10px;
 }
 
+.te-planner-settings .te-planner-sheet-row {
+  margin-right: -6px;
+  padding-left: 4px;
+}
 .te-planner-settings label {
   display: grid;
   gap: 4px;
@@ -918,7 +990,9 @@
   gap: 8px;
 }
 .te-planner-error button {
+  flex: none;
   font-weight: 600;
+  white-space: nowrap;
 }
 .te-planner:has(.te-planner-sheet[data-detent="full"])
   .te-planner-zoom

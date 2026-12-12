@@ -9,7 +9,7 @@ import { prisma, executeWithRetry } from '../lib/prismaHelpers.js';
  * Verify user owns or has admin rights to a travel plan
  */
 export const requirePlanOwnership = async (req: Request, res: Response, next: NextFunction) => {
-  const planId = parseInt(req.params.id);
+  const planId = (req.validatedParams as { id?: number } | undefined)?.id ?? parseInt(req.params.id, 10);
   const userId = req.user?.id;
 
   if (!userId) {
@@ -50,6 +50,56 @@ export const requirePlanOwnership = async (req: Request, res: Response, next: Ne
     next();
   } catch (error) {
     console.error('Error checking plan ownership:', error);
+    return res.status(500).json({ error: 'Error verifying permissions' });
+  }
+};
+
+/**
+ * Verify user owns or is an approved Admin/Editor participant on a travel plan
+ * (matches stop-editing permissions in requireActivityAccess, scoped to :id = travel_plan_id)
+ */
+export const requirePlanEditAccess = async (req: Request, res: Response, next: NextFunction) => {
+  const planId = (req.validatedParams as { id?: number } | undefined)?.id ?? parseInt(req.params.id, 10);
+  const userId = req.user?.id;
+
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  try {
+    const [plan, participant] = await executeWithRetry(() =>
+      Promise.all([
+        prisma.travel_plan.findUnique({
+          where: { travel_plan_id: planId }
+        }),
+        prisma.participant.findFirst({
+          where: { travel_plan_id: planId, user_id: userId }
+        })
+      ])
+    );
+
+    if (!plan) {
+      return res.status(404).json({ error: 'Travel plan not found' });
+    }
+
+    const isOwner = plan.user_id === userId;
+    const canEditAsParticipant =
+      participant?.status === true &&
+      (participant.role === 'Admin' || participant.role === 'Editor');
+
+    if (!isOwner && !canEditAsParticipant) {
+      return res.status(403).json({
+        error: 'Not authorized to modify this travel plan',
+        details: 'You must be the plan owner or an approved admin/editor participant'
+      });
+    }
+
+    req.plan = plan;
+    req.isOwner = isOwner;
+    req.participant = participant || undefined;
+    next();
+  } catch (error) {
+    console.error('Error checking plan edit access:', error);
     return res.status(500).json({ error: 'Error verifying permissions' });
   }
 };

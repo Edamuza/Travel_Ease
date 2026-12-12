@@ -21,6 +21,8 @@ export { fetch_activities } from './controllers/fetchActivities.js';
 export { activity_edit } from './controllers/activityEdit.js';
 export { toggle_activity_priority } from './controllers/toggleActivityPriority.js';
 export { plan_edit } from './controllers/planEdit.js';
+export { delete_plan } from './controllers/deletePlan.js';
+export { reorder_plan_activities } from './controllers/reorderPlanActivities.js';
 export { 
   quick_join, 
   request_join, 
