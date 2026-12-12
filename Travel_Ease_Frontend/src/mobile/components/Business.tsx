@@ -66,12 +66,16 @@ export function BusinessLink({
   business: b,
   feature = false,
   to = `/businesses/${b.id}`,
+  distance,
 }: {
   business: Business;
   feature?: boolean;
   to?: string;
+  /** "350 m away", when the Traveler's position is known. */
+  distance?: string;
 }) {
   const category = categories(b)[0] || "Tagaytay City";
+  const cost = b.priceRange && price(b.priceRange);
   return (
     <Link
       className={feature ? "te-feature" : "te-place"}
@@ -86,9 +90,12 @@ export function BusinessLink({
       <span className="te-info">
         <strong>{b.name}</strong>
         <span className="te-category">{category}</span>
-        <span className="te-facts"><Rating value={b.rating} />
-          {!!b.rating && b.priceRange && <span aria-hidden="true">·</span>}
-          {b.priceRange && <small>{price(b.priceRange)}</small>}
+        <span className="te-facts">
+          {distance && <span className="te-distance">{distance}</span>}
+          {distance && (!!b.rating || cost) && <span aria-hidden="true">·</span>}
+          <Rating value={b.rating} />
+          {!!b.rating && cost && <span aria-hidden="true">·</span>}
+          {cost && <small>{cost}</small>}
         </span>
       </span>
       <ChevronRight aria-hidden="true" />

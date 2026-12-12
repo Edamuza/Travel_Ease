@@ -659,8 +659,8 @@
 
 .te-planner-sort {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   background: var(--surface, #fff);
   padding: 4px;
   border-radius: 14px;
@@ -668,6 +668,12 @@
 }
 
 .te-planner-sort button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 2px;
+  white-space: nowrap;
   min-height: 44px;
   border: 0;
   border-radius: 10px;
@@ -682,6 +688,22 @@
 .te-planner-sort button[aria-pressed="true"] {
   background: var(--soft, #dbeaff);
   color: var(--tint, #0359b4);
+}
+
+.te-planner-sort :is(svg, .te-spin) {
+  width: 13px;
+  height: 13px;
+}
+.te-planner-sort .te-spin {
+  border-width: 1.5px;
+}
+.te-planner-search :is(.te-location-card, .te-location-note) {
+  margin: 2px 0;
+}
+@container (width < 23rem) {
+  .te-planner-sort :is(svg, .te-spin) {
+    display: none;
+  }
 }
 
 .te-planner-result-list {

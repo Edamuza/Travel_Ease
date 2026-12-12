@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "ios-settings",
+  "description": "Open this app's Settings page on iOS only.",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "app-settings:" }]
+    }
+  ]
+}

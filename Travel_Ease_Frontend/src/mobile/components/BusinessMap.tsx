@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { divIcon, latLngBounds, type LatLngTuple } from "leaflet";
 import {
+  Circle,
   MapContainer,
   Marker,
   TileLayer,
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { Minus, Plus, Scan } from "lucide-react";
+import { Minus, Navigation, Plus, Scan } from "lucide-react";
 import "leaflet/dist/leaflet.css";
 import { coordinates, type Business } from "../domain";
+import { useNearMe } from "../hooks/nearMe";
+import { distanceMeters, useLocationTracking } from "../location";
+import { Spinner, issueCopy } from "./Location";
 
 type Props = {
   businesses: Business[];
@@ -22,11 +26,22 @@ interface Pin {
   count: number;
 }
 
+const meIcon = divIcon({
+  className: "te-me",
+  html: "<span></span>",
+  iconSize: [44, 44],
+  iconAnchor: [22, 22],
+});
+
 function Pins({ businesses, selected, onSelect }: Props) {
   const map = useMap();
   const interactive=!!onSelect;
   const [zoom, setZoom] = useState(map.getZoom());
-  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const [following, setFollowing] = useState(false);
+  useMapEvents({
+    zoomend: () => setZoom(map.getZoom()),
+    dragstart: () => setFollowing(false),
+  });
   const points = useMemo(
     () =>
       businesses.flatMap((b) => {
@@ -116,19 +131,102 @@ function Pins({ businesses, selected, onSelect }: Props) {
             zIndexOffset={active ? 1000 : 0}
             icon={icon}
             eventHandlers={{
-              click: () =>
-                count > 1
-                  ? map.setView(position, Math.min(zoom + 2, 19), { animate })
-                  : onSelect?.(business),
+              click: () => {
+                setFollowing(false);
+                if (count > 1) map.setView(position, Math.min(zoom + 2, 19), { animate });
+                else onSelect?.(business);
+              },
             }}
           />
         );
       })}
       {onSelect && (
-        <div
-          className="te-zoom te-glass"
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
+        <MapTools
+          zoom={zoom}
+          animate={animate}
+          overview={overview}
+          following={following}
+          setFollowing={setFollowing}
+        />
+      )}
+    </>
+  );
+}
+
+// Only the interactive map subscribes. Detail's mini-map renders pins alone.
+function MapTools({ zoom, animate, overview, following, setFollowing }: {
+  zoom: number;
+  animate: boolean;
+  overview: () => void;
+  following: boolean;
+  setFollowing: (active: boolean) => void;
+}) {
+  const map = useMap();
+  const me = useNearMe();
+  const { fix, issue, waiting, ask } = me;
+  const centred = useRef<{ lat: number; lng: number } | null>(null);
+  useLocationTracking(following && issue !== "denied", { highAccuracy: true });
+  // Keep the dot clear of the title, the tabs and an open preview.
+  const centre = useCallback(
+    (at: { lat: number; lng: number }, fly: boolean) => {
+      centred.current = at;
+      const frame = map.getContainer().getBoundingClientRect();
+      const panel = map.getContainer().closest(".te-atlas")?.querySelector(".te-sheet");
+      const covered = panel ? Math.max(0, frame.bottom - panel.getBoundingClientRect().top) : 126;
+      const options = {
+        paddingTopLeft: [24, 100] as [number, number],
+        paddingBottomRight: [24, covered + 24] as [number, number],
+        maxZoom: Math.max(15, map.getZoom()),
+      };
+      const bounds = latLngBounds([[at.lat, at.lng]]);
+      if (fly && animate) map.flyToBounds(bounds, { ...options, duration: 0.9, easeLinearity: 0.3 });
+      else map.fitBounds(bounds, { ...options, animate: false });
+    },
+    [map, animate],
+  );
+  function locate() {
+    setFollowing(true);
+    if (fix) centre(fix, true);
+    ask();
+  }
+  // Keep the follow intent through timeouts. The first fix flies in; later
+  // ones nudge the map until a drag, pin selection or overview ends the follow.
+  useEffect(() => {
+    if (!following || !fix) centred.current = null;
+    else if (!centred.current) centre(fix, true);
+    else if (distanceMeters(centred.current, fix) > 8) centre(fix, false);
+  }, [fix, following, centre]);
+  const note = !following
+    ? null
+    : issue
+      ? { text: issueCopy(issue).brief, act: issueCopy(issue).act, run: issue === "denied" ? me.openSettings : locate }
+      : me.outside
+        ? { text: "You’re not in Tagaytay yet.", act: "Show Tagaytay", run: () => { setFollowing(false); overview(); } }
+        : null;
+  return (
+    <>
+      {fix && (
+        <>
+          {fix.accuracy > 12 && (
+            <Circle
+              center={[fix.lat, fix.lng]}
+              radius={fix.accuracy}
+              interactive={false}
+              pathOptions={{ className: "te-me-halo" }}
+            />
+          )}
+          <Marker
+            position={[fix.lat, fix.lng]}
+            icon={meIcon}
+            title={me.stale ? "Last known location" : "You are here"}
+            interactive={false}
+            keyboard={false}
+            zIndexOffset={500}
+          />
+        </>
+      )}
+      <div className="te-map-tools" onDoubleClick={(e) => e.stopPropagation()}>
+        <div className="te-zoom te-glass">
           <button
             className="te-round"
             aria-label="Zoom in"
@@ -148,15 +246,40 @@ function Pins({ businesses, selected, onSelect }: Props) {
           <button
             className="te-round"
             aria-label="Show all businesses"
-            onClick={overview}
+            onClick={() => {
+              setFollowing(false);
+              overview();
+            }}
           >
             <Scan />
           </button>
         </div>
-      )}
+        <div className="te-locate-row">
+          {note && (
+            <p className="te-locate-note te-glass">
+              <span role="status">{note.text}</span>
+              {note.run && <button type="button" onClick={note.run}>{note.act}</button>}
+            </p>
+          )}
+          <button
+            className="te-locate te-round te-glass"
+            aria-label="Show my location"
+            aria-pressed={following && !!fix}
+            aria-busy={following && waiting}
+            onClick={locate}
+          >
+            {following && waiting ? (
+              <Spinner />
+            ) : (
+              <Navigation aria-hidden="true" fill={following && fix ? "currentColor" : "none"} />
+            )}
+          </button>
+        </div>
+      </div>
     </>
   );
 }
+
 export default function BusinessMap(props: Props) {
   const interactive = !!props.onSelect;
   return (

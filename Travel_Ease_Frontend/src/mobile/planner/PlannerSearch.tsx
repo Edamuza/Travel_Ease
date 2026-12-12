@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
-import { ArrowLeft, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Navigation, Plus, Search, X } from "lucide-react";
 import { categories, categoryGroups, price, type Business } from "../domain";
 import { Loading, Failure } from "../components/Chrome";
 import { Photo, Rating } from "../components/Business";
+import { LastKnownLocation, LocationCard, OutsideNote, Spinner } from "../components/Location";
+import { NEAR_ME_LABEL, useNearMe } from "../hooks/nearMe";
+import { formatDistance as formatFromMe, useLocationTracking } from "../location";
 import {
   filterAndSortBusinesses,
   formatDistance,
@@ -39,6 +42,7 @@ export interface PlannerSearchProps {
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "nearest", label: "Nearest" },
+  { value: "near-me", label: "Near me" },
   { value: "top-rated", label: "Top rated" },
   { value: "cheapest", label: "Cheapest" },
 ];
@@ -68,6 +72,15 @@ export function PlannerSearch({
     "";
   const [group, setGroup] = useState<CategoryGroup | "All">("All");
   const [sort, setSort] = useState<SortOption>("nearest");
+  const me = useNearMe();
+  useLocationTracking(sort === "near-me");
+  // Until a fix arrives, "Near me" keeps the day's own anchor so the list never empties.
+  const fromMe = sort === "near-me" ? me.origin : null;
+  const from = fromMe ?? anchor;
+  const fromLabel = fromMe ? "you" : anchorLabel;
+  const locating = sort === "near-me" && me.waiting;
+  const anchorPhrase =
+    { lodging: "your lodging", "previous stop": "your previous stop", Tagaytay: "central Tagaytay" }[anchorLabel] ?? anchorLabel;
 
   const slotRow = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -96,10 +109,10 @@ export function PlannerSearch({
         query,
         group,
         sort,
-        anchor,
+        anchor: from,
         excludeIds,
       }),
-    [businesses, query, group, sort, anchor, excludeIds],
+    [businesses, query, group, sort, from, excludeIds],
   );
 
   useEffect(() => {
@@ -160,17 +173,37 @@ export function PlannerSearch({
       </div>
 
       <div className="te-planner-sort" role="group" aria-label="Sort places">
-        {SORT_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            aria-pressed={sort === opt.value}
-            onClick={() => setSort(opt.value)}
-          >
-            {opt.label}
-          </button>
-        ))}
+        {SORT_OPTIONS.map((opt) =>
+          opt.value === "near-me" ? (
+            <button
+              key={opt.value}
+              type="button"
+              aria-label={NEAR_ME_LABEL}
+              aria-pressed={sort === opt.value}
+              aria-busy={locating}
+              onClick={() => {
+                setSort(opt.value);
+                me.ask();
+              }}
+            >
+              {locating ? <Spinner /> : <Navigation aria-hidden="true" />}
+              {opt.label}
+            </button>
+          ) : (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={sort === opt.value}
+              onClick={() => setSort(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ),
+        )}
       </div>
+      <span className="te-sr" role="status">
+        {locating ? "Finding your location" : ""}
+      </span>
 
       <div
         className="te-planner-days te-planner-slots"
@@ -190,6 +223,20 @@ export function PlannerSearch({
           </button>
         ))}
       </div>
+
+      {sort === "near-me" && me.issue && (
+        <LocationCard
+          issue={me.issue}
+          fallback={`For now, distances are from ${anchorPhrase}.`}
+          onAct={me.issue === "denied" ? me.openSettings : me.ask}
+        >
+          <button type="button" className="te-action" onClick={() => setSort("nearest")}>
+            Use Nearest
+          </button>
+        </LocationCard>
+      )}
+      {fromMe && me.outside && <OutsideNote />}
+      {fromMe && me.stale && <LastKnownLocation />}
 
       {loading ? (
         <Loading />
@@ -233,7 +280,7 @@ export function PlannerSearch({
                       {priceLabel ? <span>{priceLabel}</span> : null}
                       {distanceMeters !== null && (
                         <span>
-                          {formatDistance(distanceMeters)} from {anchorLabel}
+                          {(fromMe ? formatFromMe : formatDistance)(distanceMeters)} from {fromLabel}
                         </span>
                       )}
                     </span>

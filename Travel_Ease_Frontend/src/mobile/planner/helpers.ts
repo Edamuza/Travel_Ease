@@ -6,6 +6,7 @@ import {
   weekdays,
   type Business,
 } from "../domain";
+import { distanceMeters as haversineMeters } from "../location/distance";
 import {
   PLANNER_SLOTS,
   type CategoryGroup,
@@ -28,7 +29,6 @@ export const TAGAYTAY_CENTER: LatLng = { lat: 14.115, lng: 120.96 };
 export const WALKING_THRESHOLD_METERS = 1000;
 export const LONG_LEG_WARNING_SECONDS = 30 * 60;
 
-const EARTH_RADIUS_METERS = 6_371_000;
 const WALKING_SPEED_MPS = 1.33; // ~4.8 km/h
 const DRIVING_SPEED_MPS = 8.33; // ~30 km/h Tagaytay ridge traffic
 
@@ -56,17 +56,7 @@ export function formatPhp(amount: number): string {
   return money(Math.round(amount));
 }
 
-export function haversineMeters(a: LatLng, b: LatLng): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+export { haversineMeters };
 
 export function recommendedProfile(distanceMeters: number): RouteProfile {
   return distanceMeters < WALKING_THRESHOLD_METERS ? "walking" : "driving";
@@ -468,7 +458,8 @@ export function filterAndSortBusinesses(
   }
 
   items.sort((a, b) => {
-    if (sort === "nearest") {
+    // Both distance sorts rank from `anchor`; the caller passes the device fix for "near-me".
+    if (sort === "nearest" || sort === "near-me") {
       const da = a.distanceMeters ?? Number.POSITIVE_INFINITY;
       const db = b.distanceMeters ?? Number.POSITIVE_INFINITY;
       if (da !== db) return da - db;

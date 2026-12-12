@@ -34,6 +34,7 @@ html:has(.te-app) {
   --top: env(safe-area-inset-top, 0px);
   --bottom: max(env(safe-area-inset-bottom, 0px), 12px);
   --spring: cubic-bezier(0.2, 0.84, 0.24, 1.03);
+  --me: #0a7aff;
   --gutter: max(var(--side), calc((100% - 620px) / 2));
   font:
     1rem/1.45 -apple-system,
@@ -189,8 +190,8 @@ html:has(.te-app) {
   backdrop-filter: var(--filter);
   box-shadow: var(--edge-light), var(--depth);
 }
-.te-bar .te-glass, .te-zoom, .te-mini .te-glass { --material: var(--thin) }
-.te-search, .te-sheet, .te-ask-compose { --material: var(--thick) }
+.te-bar .te-glass, .te-zoom, .te-locate, .te-mini .te-glass { --material: var(--thin) }
+.te-search, .te-sheet, .te-ask-compose, .te-locate-note { --material: var(--thick) }
 .te-app [data-dragging] { will-change: transform }
 @supports (corner-shape: squircle) {
   .te-app :is(.te-sheet,.te-preview-window,.te-planner-sheet,.te-planner-modal,.te-feature) { corner-shape: squircle }
@@ -383,7 +384,7 @@ html:has(.te-app) {
 }
 .te-app .te-pager {scroll-padding-inline: 0}
 .te-app :is(.te-feature,.te-place,.te-planner-stop-wrap,.te-planner-result) {contain:layout paint}
-.te-group, .te-ask-suggestions, .te-ask-reply {
+.te-group, .te-ask-suggestions, .te-ask-reply, .te-location-card {
   box-shadow: inset 0 0 0 var(--hairline) var(--line), 0 3px 10px #071b3108;
 }
 .te-app :is(.te-segments, .te-planner-sort) {
@@ -517,8 +518,105 @@ html:has(.te-app) {
   background:var(--surface);color:var(--ink);
   box-shadow:0 2px 6px #001b3526;
 }
-.te-filters + h2 {
+.te-filters + h2,
+.te-filters + .te-sr + h2 {
   margin-top: 18px;
+}
+/* Near me: a sort, set apart from the category filters by a hairline. */
+.te-filter-rule {
+  flex: none;
+  align-self: center;
+  width: var(--hairline);
+  height: 22px;
+  margin-inline: 2px;
+  background: var(--field-line);
+}
+.te-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.te-spin {
+  flex: none;
+  width: 1.073rem;
+  height: 1.073rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: te-spin .8s linear infinite;
+}
+@keyframes te-spin { to { rotate: 1turn } }
+.te-distance {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Location off or out of range: an opaque reading surface, never an alert. */
+.te-location-card {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 16px 16px 12px;
+  margin: 12px 0 0;
+  animation: te-arrive .2s ease-out backwards;
+}
+.te-location-card strong {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.te-location-card strong svg {
+  width: 1.176rem;
+  height: 1.176rem;
+  margin-top: .06em;
+  color: var(--quiet);
+}
+.te-app .te-location-card p {
+  margin: 6px 0 10px;
+  font-size: .894rem;
+  text-wrap: pretty;
+}
+.te-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.te-location-actions .te-action:first-child {
+  background: var(--soft);
+}
+.te-app .te-last-known {
+  display: block;
+  padding-block: 4px;
+  color: var(--quiet);
+  font-size: var(--caption);
+}
+.te-app .te-location-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: .894rem;
+  line-height: 1.35;
+  text-wrap: pretty;
+  animation: te-arrive .2s ease-out backwards;
+}
+.te-location-note svg {
+  width: 1.073rem;
+  height: 1.073rem;
+  margin-top: .1em;
+  color: var(--tint);
+}
+:is(.te-location-card, .te-location-note) + h2 {
+  margin-top: 22px;
 }
 .te-photo {
   display: grid;
@@ -1061,16 +1159,118 @@ dl.te-group > div + div {
   place-items: center;
   font-size: 0.941rem;
 }
-.te-zoom {
+/* Map controls stack on the trailing edge; the column itself never blocks a drag. */
+.te-map-tools {
   position: absolute;
   z-index: 900;
   right: var(--side);
   top: calc(var(--top) + 112px);
+  max-width: calc(100% - var(--side) * 2);
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+  pointer-events: none;
+}
+.te-map-tools > *,
+.te-locate-row > * {
+  pointer-events: auto;
+}
+.te-zoom {
   display: grid;
   gap: 2px;
   border-radius: 26px;
   padding: 3px;
   color: var(--ink);
+}
+.te-locate-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.te-app .te-locate {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border-radius: 50%;
+}
+/* Following keeps the glass and fills the arrow, as the system map does. */
+.te-app .te-locate[aria-pressed="true"] {
+  background: var(--lens), var(--material);
+  color: var(--tint);
+}
+.te-locate svg {
+  width: 21px;
+  height: 21px;
+  translate: -1px 1px;
+}
+.te-app .te-locate-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 50px;
+  margin: 0;
+  padding: 3px 4px 3px 16px;
+  border-radius: 26px;
+  font-size: .847rem;
+  font-weight: 600;
+  line-height: 1.3;
+  transform-origin: right center;
+  animation: te-note-in .24s var(--spring) backwards;
+}
+.te-locate-note span {
+  min-width: 0;
+  text-wrap: balance;
+}
+.te-locate-note button {
+  flex: none;
+  padding: 0 12px;
+  border-radius: 22px;
+  color: var(--tint);
+  font-weight: 700;
+  white-space: nowrap;
+}
+@keyframes te-note-in {
+  from { opacity: 0; transform: translate3d(10px,0,0) scale(.94) }
+}
+/* You are here: the system's blue dot, a slow ring, and the fix's real accuracy on the ground. */
+.te-map .te-me {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.te-me > span {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--me);
+  border: 3px solid #fff;
+  box-shadow: 0 2px 9px #03162e66, 0 0 0 1px #03162e14;
+}
+.te-me > span::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--me);
+  opacity: 0;
+  animation: te-me-ring 2.8s cubic-bezier(.2,.7,.3,1) infinite;
+}
+@keyframes te-me-ring {
+  from { transform: scale(1); opacity: .75 }
+  70%, to { transform: scale(2.7); opacity: 0 }
+}
+.te-map path.te-me-halo {
+  fill: var(--me);
+  fill-opacity: .14;
+  stroke: var(--me);
+  stroke-opacity: .45;
+  stroke-width: 1px;
+  pointer-events: none;
 }
 .te-zoom svg {
   width: 20px;

@@ -134,7 +134,8 @@ export interface DayWarnings {
   dayWarnings: StopWarning[];
 }
 
-export type SortOption = "nearest" | "top-rated" | "cheapest";
+/** "nearest" measures from the day's last stop; "near-me" from the Traveler's own position. */
+export type SortOption = "nearest" | "near-me" | "top-rated" | "cheapest";
 
 export type SheetDetent = "peek" | "half" | "full";
 
