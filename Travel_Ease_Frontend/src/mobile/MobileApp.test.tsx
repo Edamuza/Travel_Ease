@@ -6,7 +6,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import MobileApp from "./MobileApp";
 import { hoursNow } from "./domain";
 
-const { post, get, remove, list, detail } = vi.hoisted(() => ({
+const { post, get, put, remove, list, detail } = vi.hoisted(() => ({
+  put: vi.fn(),
   post: vi.fn(),
   get: vi.fn(),
   remove: vi.fn(),
@@ -14,7 +15,7 @@ const { post, get, remove, list, detail } = vi.hoisted(() => ({
   detail: vi.fn(),
 }));
 vi.mock("../services/api", () => ({
-  default: { post, get, delete: remove },
+  default: { post, get, put, delete: remove },
   businessApi: { getBusinesses: list, getBusiness: detail },
 }));
 const traveler = {
@@ -91,6 +92,108 @@ it("starts one demo session before browsing, searches all pages and filters busi
   expect(screen.queryByText("Lake Hotel")).not.toBeInTheDocument();
   expect(screen.getByText("₱150 – ₱300")).toBeInTheDocument();
 });
+const exchange = {
+  base: "PHP",
+  updatedAt: "2026-12-13T00:00:00Z",
+  stale: false,
+  rates: { PHP: 1, USD: 0.02 },
+};
+
+it("saves Currency in You and converts prices in Explore and Detail", async () => {
+  get.mockResolvedValue({ data: exchange });
+  put.mockResolvedValue({ data: { display_currency: "USD" } });
+  open("/you");
+  const picker = await screen.findByRole("combobox", { name: "Currency" });
+  expect(picker).toHaveValue("PHP");
+  expect(screen.getAllByRole("option")).toHaveLength(10);
+  expect(screen.getByRole("option", { name: /US dollar/ })).toHaveValue("USD");
+  fireEvent.change(picker, { target: { value: "USD" } });
+  await waitFor(() => expect(put).toHaveBeenCalledWith("/user/currency", { currency: "USD" }));
+  await waitFor(() => expect(picker).toHaveValue("USD"));
+  fireEvent.click(screen.getByRole("link", { name: "Explore" }));
+  expect(await screen.findByText("≈ $3.00 – $6.00")).toBeVisible();
+  fireEvent.click(screen.getByText(business.name));
+  await screen.findByRole("heading", { name: business.name });
+  expect(screen.getByText("≈ $3.00 – $6.00")).toBeVisible();
+  expect(get).toHaveBeenCalledWith("/currency/rates");
+});
+
+it("rolls back an optimistic Currency change if the save fails", async () => {
+  let fail!: () => void;
+  put.mockReturnValue(new Promise((_, reject) => { fail = () => reject(new Error("Failed")); }));
+  get.mockResolvedValue({ data: exchange });
+  open("/you");
+  const picker = await screen.findByRole("combobox", { name: "Currency" });
+  fireEvent.change(picker, { target: { value: "USD" } });
+  await waitFor(() => expect(picker).toHaveValue("USD"));
+  fail();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/currency/i);
+  expect(picker).toHaveValue("PHP");
+});
+
+it("keeps Currency readable but blocks edits offline", async () => {
+  open("/you");
+  const picker = await screen.findByRole("combobox", { name: "Currency" });
+  fireEvent(window, new Event("offline"));
+  try {
+    expect(picker).toHaveAttribute("aria-disabled", "true");
+    expect(picker).toHaveAccessibleDescription("Needs a connection");
+    fireEvent.change(picker, { target: { value: "USD" } });
+    expect(picker).toHaveValue("PHP");
+    expect(put).not.toHaveBeenCalled();
+  } finally {
+    fireEvent(window, new Event("online"));
+  }
+});
+
+it.each([["/generate", "Generate trip"], ["/trips/new", "Fill my days"]])(
+  "%s sends the Traveler’s budget without converting it and explains a 503",
+  async (path, button) => {
+    const message = "Can't convert your budget right now. Try PHP or try again later.";
+    post.mockReset().mockResolvedValueOnce({
+      data: { token: "test-session", user: { ...traveler, display_currency: "USD" } },
+    }).mockRejectedValueOnce({
+      isAxiosError: true, response: { status: 503, data: { error: message } },
+    });
+    get.mockRejectedValue({ response: { status: 503 } });
+    open(path);
+    fireEvent.change(await screen.findByLabelText(/Daily budget \(USD\)/), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(post).toHaveBeenCalledWith("/travel_plan/generate", expect.objectContaining({
+      budgetMax: 45, budgetCurrency: "USD",
+    }));
+  },
+);
+
+it("compares the group budget in pesos and shows the overage in USD", async () => {
+  post.mockReset().mockResolvedValueOnce({
+    data: { token: "test-session", user: { ...traveler, display_currency: "USD" } },
+  }).mockResolvedValueOnce({ data: { plan, days: [] } });
+  get.mockImplementation((url: string) => {
+    if (url === "/currency/rates") return { data: exchange };
+    if (url === "/travel_plan/plans/42") return { data: plan };
+    if (url === "/travel_plan/activities/42") return { data: [{
+      activity_id: 5, business_id: business.id, target_date: dates.start_date,
+      sort_order: 0, notes: "breakfast",
+    }] };
+    throw new Error(url);
+  });
+  open("/trips/new");
+  fireEvent.change(await screen.findByLabelText(/Daily budget \(USD\)/), {
+    target: { value: "2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Fill my days" }));
+  expect(await screen.findByText("≈ $6.00 est.")).toBeVisible();
+  expect(screen.getByText("Over daily budget by ≈ $2.00")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Budget and party size" }));
+  const group = screen.getByLabelText(/Daily budget \(USD, total for group\)/);
+  expect(group).toHaveValue(4);
+  fireEvent.change(group, { target: { value: "6" } });
+  expect(screen.queryByText(/Over daily budget/)).not.toBeInTheDocument();
+});
+
 it("keeps data gated until a failed demo session is retried", async () => {
   post
     .mockReset()
@@ -146,6 +249,7 @@ it("submits a Trip Request, renders daily Slots and opens the saved Draft", asyn
     endDate: dates.end_date,
     partySize: 3,
     budgetMax: 3500,
+    budgetCurrency: "PHP",
     interests: ["nature"],
     travelerType: "local",
   });

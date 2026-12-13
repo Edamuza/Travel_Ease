@@ -1070,6 +1070,22 @@ dl.te-group > div,
 dl.te-group > div + div {
   border-top: var(--hairline) solid var(--line);
 }
+.te-group .te-currency {
+  min-width: 0;
+}
+.te-currency select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--tint);
+  font: inherit;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+.te-currency select[aria-disabled="true"] {
+  opacity: .48;
+}
 .te-group dd {
   margin-left: auto;
   color: var(--quiet);

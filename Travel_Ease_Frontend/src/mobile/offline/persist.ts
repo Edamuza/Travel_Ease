@@ -46,11 +46,13 @@ export function setStoredTravelerId(travelerId: string | number): void {
  * - ["mobile", "directory"]        (Businesses directory)
  * - ["mobile", "businesses", ...]   (Any mobile business list/detail key)
  * - ["mobile", "traveler"]         (Demo Traveler identity so offline boot works)
+ * - ["currency", "rates"]           (Display prices offline)
  * - ["businesses", "detail", id]   (Business detail used by Detail screen)
  */
 export function isPersistableQueryKey(queryKey: QueryKey): boolean {
   if (!Array.isArray(queryKey) || queryKey.length < 2) return false;
   const [scope, domain] = queryKey;
+  if (scope === "currency") return domain === "rates" && queryKey.length === 2;
   if (scope === "mobile") {
     if (domain === "role") {
       return queryKey.length >= 3 && queryKey[2] != null;

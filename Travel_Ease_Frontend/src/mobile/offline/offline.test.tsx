@@ -286,6 +286,7 @@ describe("mobile offline data layer", () => {
       writer.setQueryData(["mobile", "role", 10], { isOwner: false, role: "Editor" });
       writer.setQueryData(["mobile", "directory"], [{ id: 42, name: "Balay Dako" }]);
       writer.setQueryData(["mobile", "traveler"], { user_id: 77, username: "demo" });
+      writer.setQueryData(["currency", "rates"], { PHP: 1, USD: 0.02 });
       writer.setQueryData(businessKeys.detail("42"), { id: 42, name: "Balay Dako" });
 
       // Unrelated / excluded keys
@@ -356,6 +357,7 @@ describe("mobile offline data layer", () => {
         user_id: 77,
         username: "demo",
       });
+      expect(reader.getQueryData(["currency", "rates"])).toEqual({ PHP: 1, USD: 0.02 });
       expect(reader.getQueryData(businessKeys.detail("42"))).toEqual({
         id: 42,
         name: "Balay Dako",

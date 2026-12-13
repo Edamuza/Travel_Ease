@@ -1,3 +1,4 @@
+import { formatBudgetRange } from "../../lib/money";
 import React, { useState, useEffect, useMemo } from "react";
 import EditActivity from "./EditActivity";
 import TrafficSuggestion from "./TrafficSuggestion";
@@ -19,13 +20,6 @@ interface ActivitiesProps {
   canEdit?: boolean;
   onSendData: (lat: number, lng: number) => void;
 }
-
-const formatBudgetRange = (range: string | null): string => {
-  if (!range) return "";
-  if (range.includes("+")) return `₱${range}`;
-  const [min, max] = range.split("-");
-  return `₱${min} - ₱${max}`;
-};
 
 // Hardcoded default "User Location" to use as the origin for the first activity
 const USER_ORIGIN_LAT = 14.1153;

@@ -1,3 +1,4 @@
+import { formatBudgetRange } from "../../lib/money";
 import { useForm } from "react-hook-form";
 import Flatpickr from "react-flatpickr";
 import "flatpickr/dist/flatpickr.css";
@@ -252,9 +253,7 @@ export default function Create_Activity({
               <option value="">--Select--</option>
               {BUDGET_RANGES.map((range) => (
                 <option key={range} value={range}>
-                  {range.includes("+")
-                    ? `₱${range}`
-                    : `₱${range.split("-")[0]} - ₱${range.split("-")[1]}`}
+                  {formatBudgetRange(range)}
                 </option>
               ))}
             </select>

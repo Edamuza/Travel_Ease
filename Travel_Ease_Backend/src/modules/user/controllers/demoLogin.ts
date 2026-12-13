@@ -14,7 +14,7 @@ export async function demoLogin(_req: Request, res: Response) {
       where: { email: DEMO_EMAIL },
       create: { ...profile, email: DEMO_EMAIL, role: 'USER' },
       update: { ...profile, role: 'USER' },
-      select: { user_id: true, email: true, first_name: true, last_name: true },
+      select: { user_id: true, email: true, first_name: true, last_name: true, display_currency: true },
     });
     const token = jwt.sign({ id: user.user_id, email: user.email }, secret, {
       algorithm: 'HS256', expiresIn: '30d',

@@ -1,3 +1,4 @@
+import { formatMoneyRange } from "../../lib/money";
 import React from "react";
 import { Link } from "react-router-dom";
 import OptimizedImage from "../../components/OptimizedImage";
@@ -41,12 +42,6 @@ const BusinessCard: React.FC<BusinessCardProps> = ({
   const titleColor = "text-gray-900 group-hover:text-primary-red";
   const bodyColor = "text-gray-600";
   const metaColor = "text-gray-500";
-
-  const formatPriceRange = (range: { min: number; max: number } | null) => {
-    if (!range) return null;
-    if (range.min === range.max) return `₱${range.min}`;
-    return `₱${range.min} - ₱${range.max}`;
-  };
 
   const getPriceIndicator = (range: { min: number; max: number } | null) => {
     if (!range) return null;
@@ -160,7 +155,7 @@ const BusinessCard: React.FC<BusinessCardProps> = ({
             >
               {business.priceRange && (
                 <span className={metaColor}>
-                  {formatPriceRange(business.priceRange)}
+                  {formatMoneyRange(business.priceRange.min, business.priceRange.max)}
                 </span>
               )}
               <span className="flex items-center gap-2 font-medium text-primary-red transition group-hover:gap-3">

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { formatMoney, formatMoneyRange, PHP_SYMBOL } from "../lib/money";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, {
@@ -815,7 +816,7 @@ export default function BusinessForm() {
                     htmlFor="priceMin"
                     className="block text-sm font-medium text-gray-700 mb-2"
                   >
-                    Minimum (₱)
+                    Minimum ({PHP_SYMBOL})
                   </label>
                   <input
                     type="number"
@@ -833,7 +834,7 @@ export default function BusinessForm() {
                     htmlFor="priceMax"
                     className="block text-sm font-medium text-gray-700 mb-2"
                   >
-                    Maximum (₱)
+                    Maximum ({PHP_SYMBOL})
                   </label>
                   <input
                     type="number"
@@ -1269,8 +1270,10 @@ export default function BusinessForm() {
 
                   {(formData.priceMin || formData.priceMax) && (
                     <p className="text-sm text-gray-500">
-                      Price Range: ₱{formData.priceMin || "0"} - ₱
-                      {formData.priceMax || "..."}
+                      Price Range:{" "}
+                      {formData.priceMax
+                        ? formatMoneyRange(Number(formData.priceMin || 0), Number(formData.priceMax))
+                        : `${formatMoney(Number(formData.priceMin))} – ${PHP_SYMBOL}...`}
                     </p>
                   )}
 

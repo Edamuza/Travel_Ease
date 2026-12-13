@@ -1,3 +1,4 @@
+import { formatBudgetRange } from "../../lib/money";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -19,13 +20,6 @@ import {
 import { WeatherWidget } from "../blog/Weather/Weather";
 
 const TAGAYTAY_CENTER: [number, number] = [14.1154, 120.962];
-
-const formatBudgetRange = (range: string | null): string => {
-  if (!range) return "";
-  if (range.includes("+")) return `₱${range}`;
-  const [min, max] = range.split("-");
-  return `₱${min} - ₱${max}`;
-};
 
 export default function OngoingPlans(): React.ReactElement {
   const navigate = useNavigate();

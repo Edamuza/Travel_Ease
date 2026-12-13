@@ -17,6 +17,7 @@ import notificationRoutes from './notificationRoutes.js';
 import { blogRoutes } from './blogRoutes.js';
 import trafficRoutes from './trafficRoutes.js';
 import weatherRoutes from './weatherRoutes.js';
+import currencyRoutes from './currencyRoutes.js';
 
 // Legacy exports for backward compatibility
 export const travel_plan_routes = travelPlanRoutes;
@@ -28,6 +29,7 @@ export const map_routes = mapRoutes;
 export const review_routes = reviewRoutes;
 export const notification_routes = notificationRoutes;
 export const weather_routes = weatherRoutes;
+export const currency_routes = currencyRoutes;
 
 // New exports with camelCase naming
 export {
@@ -43,6 +45,7 @@ export {
   blogRoutes,
   trafficRoutes,
   weatherRoutes,
+  currencyRoutes,
 };
 
 export default {
@@ -57,5 +60,6 @@ export default {
   blogRoutes,
   trafficRoutes,
   weatherRoutes,
+  currencyRoutes,
 };
 

@@ -1,3 +1,4 @@
+import { useMoney } from "../hooks/useMoney";
 import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChevronRight, Clock3, MapPin, Plus, Navigation } from "lucide-react";
@@ -58,6 +59,7 @@ function Hours({ hours }: { hours: Business["hours"] }) {
 }
 export default function Detail() {
   const { id } = useParams();
+  const { formatRange } = useMoney();
   const detail = useBusinessDetail(id);
   const offline = useIsOffline();
   const note = useId();
@@ -104,7 +106,7 @@ export default function Detail() {
         {!b.rating && "Not yet rated"}
         <span>{categories(b).join(", ")}</span>
       </div>
-      {b.priceRange ? <strong className="te-price">{price(b.priceRange)}</strong> : <p>Prices not listed</p>}
+      {b.priceRange ? <strong className="te-price">{price(b.priceRange, formatRange)}</strong> : <p>Prices not listed</p>}
       {b.description && <p>{b.description}</p>}
       <Hours hours={b.hours} />
       <h2>Location</h2>

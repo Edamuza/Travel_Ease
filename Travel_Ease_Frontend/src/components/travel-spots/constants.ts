@@ -1,3 +1,4 @@
+import { formatBudgetRange } from "../../lib/money";
 // Sort options
 export type SortOption = "default" | "price_asc" | "price_desc" | "rating_desc" | "name_asc";
 
@@ -22,13 +23,13 @@ export const CATEGORIES = [
 ] as const;
 
 export const PRICE_RANGES = [
-  { value: "0-100", label: "₱0 - ₱100", min: 0, max: 100 },
-  { value: "100-200", label: "₱100 - ₱200", min: 100, max: 200 },
-  { value: "200-400", label: "₱200 - ₱400", min: 200, max: 400 },
-  { value: "400-700", label: "₱400 - ₱700", min: 400, max: 700 },
-  { value: "700-1000", label: "₱700 - ₱1,000", min: 700, max: 1000 },
-  { value: "1000-1500", label: "₱1,000 - ₱1,500", min: 1000, max: 1500 },
-  { value: "1500+", label: "₱1,500+", min: 1500, max: Infinity },
+  { value: "0-100", label: formatBudgetRange("0-100"), min: 0, max: 100 },
+  { value: "100-200", label: formatBudgetRange("100-200"), min: 100, max: 200 },
+  { value: "200-400", label: formatBudgetRange("200-400"), min: 200, max: 400 },
+  { value: "400-700", label: formatBudgetRange("400-700"), min: 400, max: 700 },
+  { value: "700-1000", label: formatBudgetRange("700-1000"), min: 700, max: 1000 },
+  { value: "1000-1500", label: formatBudgetRange("1000-1500"), min: 1000, max: 1500 },
+  { value: "1500+", label: formatBudgetRange("1500+"), min: 1500, max: Infinity },
 ] as const;
 
 export const PRICE_SLIDER_MIN = 0;

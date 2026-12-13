@@ -1,3 +1,6 @@
+import { isAxiosError } from "axios";
+import type { Rates } from "../../lib/money";
+import { groupBudgetPhp, savePlanPrefs } from "../planner/helpers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api, { businessApi, type AuthUser } from "../../services/api";
 import { endpoints } from "../../config/api";
@@ -7,7 +10,8 @@ import { useTripDeletion } from "./tripDeletion";
 
 const routes = endpoints.travelPlan;
 const plansKey = ["mobile", "plans"];
-const travelerKey = ["mobile", "traveler"];
+export const ratesKey = ["currency", "rates"] as const;
+export const travelerKey = ["mobile", "traveler"];
 const activitiesKey = (id: number) => ["mobile", "activities", id];
 
 export function useDemoTraveler() {
@@ -171,6 +175,12 @@ export function useCreatePlan() {
     onSuccess: () => cache.invalidateQueries({ queryKey: plansKey }),
   });
 }
+export function budgetConversionError(error: unknown): string | null {
+  if (!isAxiosError(error) || error.response?.status !== 503) return null;
+  const message = error.response.data?.error;
+  return typeof message === "string" ? message : null;
+}
+
 export function useGenerate() {
   const cache = useQueryClient();
   return useMutation({
@@ -179,7 +189,15 @@ export function useGenerate() {
       assertOnline("generate itinerary");
       return (await api.post<Draft>(`${routes.base}/generate`, body)).data;
     },
-    onSuccess: () => cache.invalidateQueries({ queryKey: plansKey }),
+    onSuccess: (draft, { budgetMax, partySize, budgetCurrency = "PHP" }) => {
+      savePlanPrefs(draft.plan.id, {
+        partySize,
+        dailyBudgetPhp: groupBudgetPhp(
+          budgetMax, partySize, budgetCurrency, cache.getQueryData<Rates>(ratesKey),
+        ),
+      });
+      return cache.invalidateQueries({ queryKey: plansKey });
+    },
   });
 }
 export function useAddActivity() {

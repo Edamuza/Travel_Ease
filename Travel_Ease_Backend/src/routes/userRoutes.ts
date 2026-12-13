@@ -16,7 +16,7 @@ import { Router } from 'express';
 import { demoLogin } from '../modules/user/controllers/demoLogin.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roles.js';
-import { validate, registerSchema, loginSchema, createFavoriteSchema, updateProfileSchema } from '../schemas/validation.js';
+import { validate, registerSchema, loginSchema, createFavoriteSchema, updateProfileSchema, updateCurrencySchema } from '../schemas/validation.js';
 import { loginRateLimiter, registerRateLimiter } from '../middleware/redisRateLimit.js';
 import {
   register,
@@ -27,6 +27,7 @@ import {
   user_id,
   oauth_sync,
   update_profile,
+  update_currency,
   get_me,
   delete_account,
   search_users,
@@ -52,6 +53,7 @@ router.post('/oauth', authenticateToken, oauth_sync);
 // Current user routes
 router.get('/me', authenticateToken, get_me);
 router.put('/profile', authenticateToken, update_profile);
+router.put('/currency', authenticateToken, validate(updateCurrencySchema), update_currency);
 router.delete('/account', authenticateToken, delete_account);
 router.post('/disconnect-google', authenticateToken, disconnect_google);
 router.post('/set-password', authenticateToken, set_password);

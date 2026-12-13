@@ -70,6 +70,19 @@ beforeEach(() => {
   detail.mockResolvedValue(cafe);
 });
 
+it("restores a saved Traveler’s prices without a connection", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["mobile", "traveler"], { user_id: 10, display_currency: "USD" });
+  client.setQueryData(["currency", "rates"], { PHP: 1, USD: 0.02 });
+  client.setQueryData(["mobile", "directory"], [cafe]);
+  act(() => goOffline());
+  open("/", client);
+  expect(await screen.findByText("≈ $3.00 – $6.00")).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
+  act(() => goOnline());
+});
+
 it("Explore offline keeps the saved places listed under a calm note", async () => {
   open("/");
   await screen.findByText("Ridge Café");

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { Failure, Loading, Tabs } from "./components/Chrome";
+import { MoneyContext, useTravelerMoney } from "./hooks/useMoney";
 import { useDemoTraveler } from "./hooks/data";
 import Navigation from "./components/Navigation";
 import { OfflineBanner, isOfflineError } from "./components/Offline";
@@ -29,6 +30,7 @@ export default function MobileApp() {
   // A Traveler restored from the phone keeps the app open even when the
   // refresh of their session fails: saved trips do not wait on the server.
   const session = useDemoTraveler();
+  const money = useTravelerMoney(session.data);
   const offline = useIsOffline();
   const unreachable = useIsServerUnreachable();
   const location = useLocation();
@@ -61,7 +63,7 @@ export default function MobileApp() {
           <Loading />
         )
       ) : (
-        <>
+        <MoneyContext.Provider value={money}>
           <Navigation path={location.pathname} pushed={!!location.state?.pushed} action={action}>
           <Suspense fallback={<Loading />}>
             <Routes key={location.pathname}>
@@ -95,7 +97,7 @@ export default function MobileApp() {
           </Navigation>
           <Tabs />
           <TripToast />
-        </>
+        </MoneyContext.Provider>
       )}
     </div>
   );

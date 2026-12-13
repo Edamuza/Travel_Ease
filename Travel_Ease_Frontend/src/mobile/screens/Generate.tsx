@@ -6,7 +6,8 @@ import { Dates, initialDates } from "../components/Dates";
 import { Photo, Rating } from "../components/Business";
 import { Screen } from "../components/Chrome";
 import { dayLabel, planTitle, type Draft, type TripRequest } from "../domain";
-import { useGenerate } from "../hooks/data";
+import { budgetConversionError, useGenerate } from "../hooks/data";
+import { useMoney } from "../hooks/useMoney";
 
 const choices: TripRequest["interests"] = [
   "food",
@@ -66,6 +67,7 @@ export default function Generate() {
   const [interests, setInterests] = useState<TripRequest["interests"]>([]);
   const [travelerType, setType] =
     useState<TripRequest["travelerType"]>("not_stated");
+  const { currency } = useMoney();
   const generate = useGenerate();
   const error = generate.error;
   const insufficient =
@@ -85,7 +87,7 @@ export default function Generate() {
             partySize,
             interests,
             travelerType,
-            ...(budget ? { budgetMax: Number(budget) } : {}),
+            ...(budget ? { budgetMax: Number(budget), budgetCurrency: currency } : {}),
           });
         }}
       >
@@ -93,7 +95,7 @@ export default function Generate() {
         <div className="te-group">
           <label className="te-field">
             <span>
-              Daily budget (PHP)<small>Per person</small>
+              Daily budget ({currency})<small>Per person</small>
             </span>
             <input
               type="number"
@@ -191,6 +193,7 @@ export default function Generate() {
                 .
               </>
             ) : (
+              budgetConversionError(error) ??
               "Couldn’t generate your trip. Check your dates, budget and connection, then try again."
             )}
           </div>

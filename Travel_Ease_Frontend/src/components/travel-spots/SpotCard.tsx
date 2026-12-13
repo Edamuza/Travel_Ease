@@ -1,3 +1,4 @@
+import { formatMoney, formatMoneyRange } from "../../lib/money";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ModalReview from "./ModalReview";
@@ -153,9 +154,9 @@ export default function SpotCard({
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span className="text-sm font-medium text-gray-700 truncate max-w-[60%]">
               {business.min_price !== null && business.max_price !== null
-                ? `₱${business.min_price} - ₱${business.max_price}`
+                ? formatMoneyRange(business.min_price, business.max_price)
                 : business.min_price !== null
-                  ? `From ₱${business.min_price}`
+                  ? `From ${formatMoney(business.min_price)}`
                   : ""}
             </span>
             <button

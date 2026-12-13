@@ -1,3 +1,4 @@
+import { useMoney } from "../hooks/useMoney";
 import { useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
 import { ArrowLeft, Navigation, Plus, Search, X } from "lucide-react";
 import { categories, categoryGroups, price, type Business } from "../domain";
@@ -72,6 +73,7 @@ export function PlannerSearch({
     "";
   const [group, setGroup] = useState<CategoryGroup | "All">("All");
   const [sort, setSort] = useState<SortOption>("nearest");
+  const { formatRange } = useMoney();
   const me = useNearMe();
   useLocationTracking(sort === "near-me");
   // Until a fix arrives, "Near me" keeps the day's own anchor so the list never empties.
@@ -253,7 +255,7 @@ export function PlannerSearch({
             const category = categories(business)[0] || "Tagaytay City";
             const cover =
               business.media.cover || business.media.gallery[0] || null;
-            const priceLabel = price(business.priceRange);
+            const priceLabel = price(business.priceRange, formatRange);
             const isAdding = addingBusinessId === business.id;
             return (
               <li

@@ -1,3 +1,4 @@
+import { formatCompactMoney } from "../../lib/money";
 import { useState, useCallback, useRef, useEffect } from "react";
 
 interface PriceRangeSliderProps {
@@ -6,14 +7,6 @@ interface PriceRangeSliderProps {
   step?: number;
   value: [number, number];
   onChange: (value: [number, number]) => void;
-}
-
-function formatPrice(value: number): string {
-  if (value >= 1000) {
-    const k = value / 1000;
-    return `₱${Number.isInteger(k) ? k : k.toFixed(1)}k`;
-  }
-  return `₱${value}`;
 }
 
 export default function PriceRangeSlider({
@@ -70,11 +63,11 @@ export default function PriceRangeSlider({
       {/* Value labels */}
       <div className="flex items-center justify-between">
         <span className="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-gray-700">
-          {formatPrice(localMin)}
+          {formatCompactMoney(localMin)}
         </span>
         <span className="mx-2 text-xs text-gray-400">&ndash;</span>
         <span className="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-gray-700">
-          {formatPrice(localMax)}
+          {formatCompactMoney(localMax)}
         </span>
       </div>
 
@@ -116,8 +109,8 @@ export default function PriceRangeSlider({
 
       {/* Tick labels */}
       <div className="flex justify-between px-0.5 text-[10px] text-gray-400">
-        <span>{formatPrice(min)}</span>
-        <span>{formatPrice(max)}</span>
+        <span>{formatCompactMoney(min)}</span>
+        <span>{formatCompactMoney(max)}</span>
       </div>
 
       {/* Reset link */}

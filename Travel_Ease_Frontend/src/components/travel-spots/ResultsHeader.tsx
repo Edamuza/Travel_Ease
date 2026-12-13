@@ -1,10 +1,5 @@
+import { formatCompactMoney } from "../../lib/money";
 import { CATEGORIES, SORT_OPTIONS, type SortOption } from "./constants";
-
-function formatPrice(value: number): string {
-  return value >= 1000
-    ? `₱${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)}k`
-    : `₱${value}`;
-}
 
 interface ResultsHeaderProps {
   totalCount: number;
@@ -133,7 +128,7 @@ export default function ResultsHeader({
 
           {isPriceFiltered && (
             <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-800">
-              {formatPrice(priceRange[0])} &ndash; {formatPrice(priceRange[1])}
+              {formatCompactMoney(priceRange[0])} &ndash; {formatCompactMoney(priceRange[1])}
               <button
                 onClick={onClearPriceRange}
                 className="ml-1 rounded-full p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-red"

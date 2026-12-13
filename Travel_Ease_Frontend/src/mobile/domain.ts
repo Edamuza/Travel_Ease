@@ -1,3 +1,4 @@
+import { formatMoney, formatMoneyRange, type CurrencyCode } from "../lib/money";
 import type { businessApi } from "../services/api";
 
 export type Business = Pick<
@@ -36,6 +37,7 @@ export interface TripRequest {
   startDate: string;
   endDate: string;
   budgetMax?: number;
+  budgetCurrency?: CurrencyCode;
   partySize: number;
   interests: ("food" | "nature" | "adventure" | "culture" | "relax")[];
   travelerType: "local" | "international" | "not_stated";
@@ -60,18 +62,9 @@ export interface Draft {
     }[];
   }[];
 }
-const php = new Intl.NumberFormat("en-PH", {
-  style: "currency",
-  currency: "PHP",
-  maximumFractionDigits: 0,
-  minimumFractionDigits: 0,
-});
-export const money = php.format;
-export function price(range: Business["priceRange"]) {
-  if (!range) return null;
-  return range.min === range.max
-    ? money(range.min)
-    : `${money(range.min)} – ${money(range.max)}`;
+export const money = formatMoney;
+export function price(range: Business["priceRange"], formatRange = formatMoneyRange) {
+  return range ? formatRange(range.min, range.max) : null;
 }
 export const categories = (business: Business) =>
   business.categories

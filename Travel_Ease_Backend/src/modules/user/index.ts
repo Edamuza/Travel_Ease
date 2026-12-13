@@ -14,6 +14,7 @@ export {
   user_id,
   oauth_sync,
   update_profile,
+  update_currency,
   get_me,
   delete_account,
   search_users,

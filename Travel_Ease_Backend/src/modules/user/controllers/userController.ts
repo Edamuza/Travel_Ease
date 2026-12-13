@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma, executeWithRetry, handlePrismaError } from '../../../lib/prismaHelpers.js';
+import type { SupportedCurrency } from '../../../services/exchangeRateService.js';
 import { supabaseAdmin, isSupabaseConfigured } from '../../../lib/supabase.js';
 
 interface PrismaError extends Error {
@@ -534,6 +535,7 @@ export async function get_me(req: Request, res: Response) {
           has_email_identity: true,
           profile_completed: true,
           role: true,
+          display_currency: true,
         }
       })
     );
@@ -554,10 +556,35 @@ export async function get_me(req: Request, res: Response) {
       has_email_identity: user.has_email_identity ?? (user.auth_provider === 'password'),
       profile_completed: user.profile_completed ?? true,
       role: user.role,
+      display_currency: user.display_currency ?? 'PHP',
     });
   } catch (error) {
     console.error('Error fetching profile:', error);
     return handlePrismaError(error, res, 'Fetching profile');
+  }
+}
+
+/**
+ * Update current user's preferred display currency
+ */
+export async function update_currency(req: Request, res: Response) {
+  try {
+    const userId = req.user!.id;
+    const { currency } = req.validated as { currency: SupportedCurrency };
+
+    const updated = await executeWithRetry(() =>
+      prisma.user.update({
+        where: { user_id: userId },
+        data: { display_currency: currency },
+        select: { display_currency: true },
+      })
+    );
+
+    return res.status(200).json({
+      display_currency: updated.display_currency,
+    });
+  } catch (error) {
+    return handlePrismaError(error, res, 'Updating display currency');
   }
 }
 

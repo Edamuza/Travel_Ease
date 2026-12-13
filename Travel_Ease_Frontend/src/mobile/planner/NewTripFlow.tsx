@@ -5,8 +5,9 @@ import { Check, Minus, Plus, Sparkles } from "lucide-react";
 import { Screen } from "../components/Chrome";
 import { Dates, initialDates } from "../components/Dates";
 import type { TripRequest } from "../domain";
-import { useGenerate } from "../hooks/data";
-import { savePlanPrefs } from "./helpers";
+import { budgetConversionError, useGenerate } from "../hooks/data";
+import { useMoney } from "../hooks/useMoney";
+import { groupBudgetPhp } from "./helpers";
 import { useCreatePlannerTrip } from "./hooks";
 import "./planner.css";
 
@@ -33,6 +34,7 @@ export function NewTripFlow() {
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const createTrip = useCreatePlannerTrip();
+  const { currency, rates, ratesLoading } = useMoney();
   const generate = useGenerate();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -57,16 +59,22 @@ export function NewTripFlow() {
       return;
     }
 
+    const dailyBudgetPhp = groupBudgetPhp(parsedBudget, partySize, currency, rates);
+    if (parsedBudget && dailyBudgetPhp === null && ratesLoading) {
+      setValidationError("Getting today’s exchange rate. Try again in a moment.");
+      return;
+    }
+    if (parsedBudget && dailyBudgetPhp === null) {
+      setValidationError("Can’t convert your budget right now. Try PHP or try again later.");
+      return;
+    }
     createTrip.mutate(
       {
         title: cleanTitle,
         start_date: dates.startDate,
         end_date: dates.endDate,
         partySize,
-        dailyBudgetPhp:
-          parsedBudget !== undefined && parsedBudget > 0
-            ? parsedBudget * partySize
-            : null,
+        dailyBudgetPhp,
       },
       {
         onSuccess: (plan) => {
@@ -102,19 +110,12 @@ export function NewTripFlow() {
       interests,
       travelerType: "not_stated",
       ...(parsedBudget !== undefined && parsedBudget >= 0
-        ? { budgetMax: parsedBudget }
+        ? { budgetMax: parsedBudget, budgetCurrency: currency }
         : {}),
     };
 
     generate.mutate(payload, {
       onSuccess: (draft) => {
-        savePlanPrefs(draft.plan.id, {
-          partySize,
-          dailyBudgetPhp:
-            parsedBudget !== undefined && parsedBudget > 0
-              ? parsedBudget * partySize
-              : null,
-        });
         navigate(`/trips/${draft.plan.id}/plan`, { replace: true });
       },
     });
@@ -168,7 +169,7 @@ export function NewTripFlow() {
 
           <label className="te-field">
             <span>
-              Daily budget (PHP)<small>Per person, optional</small>
+              Daily budget ({currency})<small>Per person, optional</small>
             </span>
             <input
               type="number"
@@ -220,7 +221,8 @@ export function NewTripFlow() {
           <p role="alert">
             {insufficientPlaces
               ? "Not enough places match that budget yet. Try raising or clearing the budget."
-              : "Couldn’t generate a draft right now. Try again or build on the map."}
+              : budgetConversionError(generate.error) ??
+                "Couldn’t generate a draft right now. Try again or build on the map."}
           </p>
         )}
 

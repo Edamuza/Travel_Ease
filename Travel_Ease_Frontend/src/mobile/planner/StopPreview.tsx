@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { categories, price, weekdays, type Business } from "../domain";
+import { useMoney } from "../hooks/useMoney";
 import { Gallery } from "../components/Gallery";
 import { NeedsConnection, needsConnection } from "../components/Offline";
 import { Photo, Rating } from "../components/Business";
@@ -54,6 +55,7 @@ export function StopPreview({
   onAddBusiness,
 }: StopPreviewProps) {
   const panel = useRef<HTMLDialogElement>(null);
+  const { formatRange } = useMoney();
   const note = useId();
   useEffect(() => {
     const dialog = panel.current;
@@ -74,7 +76,7 @@ export function StopPreview({
   const categoryList = place ? categories(place) : [];
   const primaryCategory = categoryList[0] || "Tagaytay City";
 
-  const priceLabel = place ? price(place.priceRange) : null;
+  const priceLabel = place ? price(place.priceRange, formatRange) : null;
   const address = (place?.location.address || stop?.activity.location)?.replace(
     /^N\/A,?\s*/i,
     "",

@@ -1,3 +1,4 @@
+import { useMoney } from "../hooks/useMoney";
 import { useEffect, useState } from "react";
 import {
   BedDouble,
@@ -88,8 +89,9 @@ export function BusinessLink({
   /** "350 m away", when the Traveler's position is known. */
   distance?: string;
 }) {
+  const { formatRange } = useMoney();
   const category = categories(b)[0] || "Tagaytay City";
-  const cost = b.priceRange && price(b.priceRange);
+  const cost = b.priceRange && price(b.priceRange, formatRange);
   return (
     <Link
       className={feature ? "te-feature" : "te-place"}

@@ -15,6 +15,7 @@ export * as businessService from './businessService.js';
 export * as activityService from './activityService.js';
 export * as userService from './userService.js';
 export * as blogService from './blogService.js';
+export * as exchangeRateService from './exchangeRateService.js';
 
 // Re-export commonly used types
 export type {

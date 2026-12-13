@@ -17,7 +17,7 @@ it('issues a reusable demo Traveler identity that can read Travel Plans outside 
   const { body } = await login().expect(200);
   expect(body.user).toEqual({
     user_id: expect.any(Number), first_name: 'Demo', last_name: 'Traveler',
-    email: 'demo.traveler@travelease.app',
+    email: 'demo.traveler@travelease.app', display_currency: 'PHP',
   });
   expect(body.token).toEqual(expect.any(String));
   await request(app).get('/api/travel_plan/plans')

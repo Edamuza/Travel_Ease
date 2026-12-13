@@ -90,6 +90,7 @@ export interface BusinessEndpoints {
 }
 
 export interface UserEndpoints {
+  currency: string;
   register: string;
   login: string;
   favorite: string;
@@ -125,6 +126,7 @@ export interface ReviewEndpoints {
 }
 
 export interface Endpoints {
+  currency: { rates: string };
   travelPlan: TravelPlanEndpoints;
   business: BusinessEndpoints;
   user: UserEndpoints;

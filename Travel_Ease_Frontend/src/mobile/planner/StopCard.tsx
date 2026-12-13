@@ -1,3 +1,4 @@
+import { useMoney } from "../hooks/useMoney";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useDrag } from "../gestures/drag";
 import { snap } from "../gestures/physics";
@@ -69,6 +70,7 @@ export function StopCard({
 }: StopCardProps) {
   const card = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const { formatRange } = useMoney();
   const swipe = useDrag();
   const reorder = useDrag();
   const [open, setOpen] = useState(false);
@@ -88,7 +90,7 @@ export function StopCard({
       : "Tagaytay City";
   const cover =
     stop.business?.media.cover || stop.business?.media.gallery[0] || null;
-  const priceLabel = stop.business ? price(stop.business.priceRange) : null;
+  const priceLabel = stop.business ? price(stop.business.priceRange, formatRange) : null;
   const isLongLeg =
     outgoingLeg !== undefined &&
     outgoingLeg.durationSeconds > LONG_LEG_WARNING_SECONDS;

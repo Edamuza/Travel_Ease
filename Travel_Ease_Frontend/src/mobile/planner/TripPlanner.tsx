@@ -31,6 +31,8 @@ import {
   needsConnection,
 } from "../components/Offline";
 import { DeleteTripSheet, RenameTripSheet } from "../components/TripSheets";
+import { rateFor, toPhp } from "../../lib/money";
+import { useMoney } from "../hooks/useMoney";
 import { useTripAccess } from "../hooks/data";
 import { deleteTripWithUndo } from "../hooks/tripDeletion";
 import {
@@ -48,7 +50,6 @@ import {
   computeDayWarnings,
   formatDistance,
   formatDuration,
-  formatPhp,
   suggestSlot,
 } from "./helpers";
 import { usePlanDays, useRoute, type DeletedStopSnapshot } from "./hooks";
@@ -87,6 +88,9 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   const [searchParams] = useSearchParams();
   const resolvedPlanId = planId ?? Number(params.id);
   const client = useQueryClient();
+  const { currency, rates, format } = useMoney();
+  const budgetRate = rateFor(currency, rates);
+  const budgetCurrency = budgetRate === null ? "PHP" : currency;
   const [orderError, setOrderError] = useState(false);
 
   const {
@@ -253,8 +257,9 @@ export function TripPlanner({ planId }: TripPlannerProps) {
         legs,
         totals,
         dailyBudgetPhp,
+        format,
       }),
-    [activeDay.date, activeDay.stops, legs, totals, dailyBudgetPhp],
+    [activeDay.date, activeDay.stops, legs, totals, dailyBudgetPhp, format],
   );
 
   const overBudgetWarning = warnings.dayWarnings.find(
@@ -536,19 +541,22 @@ export function TripPlanner({ planId }: TripPlannerProps) {
               />
             </label>
             <label>
-              Daily budget (PHP, total for group)
+              Daily budget ({budgetCurrency}, total for group)
               <input
                 disabled={!draft || isOffline}
                 type="number"
                 min={0}
                 step={1}
                 placeholder="Optional"
-                value={dailyBudgetPhp ?? ""}
+                key={`${budgetCurrency}:${budgetRate}`}
+                defaultValue={
+                  dailyBudgetPhp == null ? "" : Math.round(dailyBudgetPhp * (budgetRate ?? 1))
+                }
                 onChange={(e) => {
                   const raw = e.target.value.trim();
                   updatePrefs({
                     dailyBudgetPhp: raw
-                      ? Math.max(0, Math.round(Number(raw)))
+                      ? toPhp(Math.max(0, Math.round(Number(raw))), budgetCurrency, rates)
                       : null,
                   });
                 }}
@@ -653,7 +661,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
               {totals.pricedStops > 0 && (
                 <>
                   {legs.length > 0 && <span aria-hidden="true">·</span>}
-                  <span>{formatPhp(totals.estimatedSpendPhp)} est.</span>
+                  <span>{format(totals.estimatedSpendPhp)} est.</span>
                 </>
               )}
               {legs.length === 0 && totals.pricedStops === 0 && (

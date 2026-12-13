@@ -21,6 +21,7 @@ import { createRedisRateLimiter } from '../middleware/redisRateLimit.js';
 import { positiveSetting } from '../modules/itinerary-generator/config.js';
 import { tripRequestSchema, type TripRequest } from '../schemas/tripRequest.js';
 import { generateDraft } from '../modules/itinerary-generator/index.js';
+import { convertBudgetToPhp, getExchangeRates } from '../services/exchangeRateService.js';
 import { handlePrismaError } from '../lib/prismaHelpers.js';
 import { authenticateToken, optionalAuth } from '../middleware/auth.js';
 import { requirePlanOwnership, requirePlanEditAccess, requireActivityAccess } from '../middleware/ownership.js';
@@ -114,7 +115,17 @@ router.get('/activities/:id', authenticateToken, fetch_activities);
 router.post('/generate', authenticateToken, generateRateLimit, validate(tripRequestSchema), async (req, res) => {
   try {
     if (!req.user) return res.sendStatus(401);
-    const result = await generateDraft(req.validated as TripRequest, req.user.id);
+    const trip: TripRequest = { ...(req.validated as TripRequest) };
+    if (trip.budgetMax !== undefined && trip.budgetCurrency !== 'PHP') {
+      const ratesData = await getExchangeRates();
+      if (!ratesData) {
+        return res.status(503).json({
+          error: "Can't convert your budget right now. Try PHP or try again later.",
+        });
+      }
+      trip.budgetMax = convertBudgetToPhp(trip.budgetMax, trip.budgetCurrency, ratesData.rates);
+    }
+    const result = await generateDraft(trip, req.user.id);
     if (!result) return res.status(422).json({
       code: 'NOT_ENOUGH_PLACES', message: 'Not enough places yet for this Trip Request.',
     });

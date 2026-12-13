@@ -64,8 +64,11 @@ export const endpoints: Endpoints = {
     menuItem: (id, itemId) => `/business/${id}/menu/${itemId}`,
   },
 
+  currency: { rates: "/currency/rates" },
+
   // User endpoints
   user: {
+    currency: "/user/currency",
     register: `/user/register`,
     login: `/user/login`,
     favorite: `/user/favorite`,

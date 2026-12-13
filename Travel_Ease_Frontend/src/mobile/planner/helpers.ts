@@ -1,3 +1,4 @@
+import { toPhp, type CurrencyCode, type Rates } from "../../lib/money";
 import {
   categories,
   coordinates,
@@ -51,9 +52,18 @@ export const SLOT_CHECK_TIME: Record<SlotName, string | null> = {
   dinner: "19:00",
 };
 
-/** Single PHP money formatter wrapping domain.ts (ADR 0007). */
-export function formatPhp(amount: number): string {
-  return money(Math.round(amount));
+export const formatPhp = money;
+
+/** Match the generator: round down per person before totaling the group. */
+export function groupBudgetPhp(
+  amount: number | undefined,
+  partySize: number,
+  currency: CurrencyCode,
+  rates?: Rates | null,
+) {
+  if (!amount) return null;
+  const perPerson = toPhp(amount, currency, rates);
+  return perPerson === null ? null : perPerson * partySize;
 }
 
 export { haversineMeters };
@@ -358,8 +368,9 @@ export function computeDayWarnings(params: {
   legs: ReadonlyArray<RouteLeg>;
   totals: DayTotals;
   dailyBudgetPhp?: number | null;
+  format?: (php: number) => string;
 }): DayWarnings {
-  const { date, stops, legs, totals, dailyBudgetPhp } = params;
+  const { date, stops, legs, totals, dailyBudgetPhp, format = formatPhp } = params;
   const byStopId: Record<number, StopWarning[]> = {};
   const byLegId: Record<string, StopWarning[]> = {};
   const dayWarnings: StopWarning[] = [];
@@ -406,7 +417,7 @@ export function computeDayWarnings(params: {
       kind: "over-budget",
       estimatedSpendPhp: totals.estimatedSpendPhp,
       budgetPhp: dailyBudgetPhp,
-      message: `Over daily budget by ${formatPhp(over)}`,
+      message: `Over daily budget by ${format(over)}`,
     });
   }
 

@@ -81,6 +81,7 @@ model user {
   profile_completed    Boolean?               @default(false)
   has_email_identity   Boolean                @default(false)
   role                 user_role?
+  display_currency     String                 @default("PHP") @db.VarChar(3)
   Blog                 Blog[]
   activity             activity[]
   created_businesses   business[]             @relation("created_by")

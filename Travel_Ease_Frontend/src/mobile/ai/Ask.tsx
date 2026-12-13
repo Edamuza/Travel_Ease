@@ -1,3 +1,4 @@
+import { formatMoney } from "../../lib/money";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,8 +30,8 @@ const explanations: Record<string, string> = {
     "Apple Intelligence isn’t available right now. Check Settings → Apple Intelligence & Siri.",
 };
 const suggestions = [
-  "Weekend for 2, food and views, ₱3,000/day",
-  "Find coffee under ₱300",
+  `Weekend for 2, food and views, ${formatMoney(3000)}/day`,
+  `Find coffee under ${formatMoney(300)}`,
   "Where can I go for a nature walk?",
 ];
 

@@ -289,6 +289,7 @@ it("Fill my days generates one draft with party size, interests and budget", asy
     interests: ["nature"],
     partySize: 3,
     budgetMax: 1500,
+    budgetCurrency: "PHP",
     travelerType: "not_stated",
   });
 });

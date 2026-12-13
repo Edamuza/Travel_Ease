@@ -1,4 +1,5 @@
 import api from "./api";
+import type { CurrencyCode } from "../lib/money";
 
 // ============================================================================
 // Auth Payloads
@@ -32,6 +33,7 @@ export type AuthProvider = "password" | "google";
 
 /** Auth user DTO - matches backend AuthUserDTO */
 export interface AuthUser {
+  display_currency?: CurrencyCode;
   user_id: number;
   auth_id?: string | null;
   first_name: string;

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import { SUPPORTED_CURRENCIES } from '../services/exchangeRateService.js';
 
 // User / Auth Schemas
 export const registerSchema = z.object({
@@ -19,6 +20,10 @@ export const updateProfileSchema = z.object({
   first_name: z.string().min(1).max(100).optional(),
   last_name: z.string().min(1).max(100).optional(),
   contact_no: z.string().optional()
+});
+
+export const updateCurrencySchema = z.object({
+  currency: z.enum(SUPPORTED_CURRENCIES)
 });
 
 // Collaborator schema for create plan

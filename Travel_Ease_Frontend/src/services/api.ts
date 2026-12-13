@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { CurrencyCode } from "../lib/money";
 import type {
   Blog,
   BlogListResponse,
@@ -507,6 +508,7 @@ export const businessApi = {
 
 // User types
 export interface AuthUser {
+  display_currency?: CurrencyCode;
   user_id: number;
   auth_id?: string | null;
   first_name: string;

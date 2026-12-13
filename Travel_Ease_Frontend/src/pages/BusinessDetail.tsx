@@ -1,3 +1,4 @@
+import { formatMoney, formatMoneyRange } from "../lib/money";
 import { useState } from "react";
 import {
   useParams,
@@ -277,7 +278,7 @@ export default function BusinessDetail() {
               )}
               {business.priceRange && (
                 <span>
-                  ₱{business.priceRange.min} - ₱{business.priceRange.max}
+                  {formatMoneyRange(business.priceRange.min, business.priceRange.max)}
                 </span>
               )}
               {business.location.address && (
@@ -456,7 +457,7 @@ export default function BusinessDetail() {
                                   {item.name}
                                 </h4>
                                 <span className="text-primary-red font-semibold whitespace-nowrap">
-                                  ₱{item.price.toFixed(2)}
+                                  {formatMoney(item.price, { cents: true })}
                                 </span>
                               </div>
                               {item.description && (
