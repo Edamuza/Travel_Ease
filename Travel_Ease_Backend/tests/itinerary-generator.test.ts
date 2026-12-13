@@ -368,3 +368,47 @@ it('checks the gate against feasible Candidates before earlier picks consume the
   expect(body.days[0].slots[0].business.name).toBe('Scenic');
   expect(body.days[0].slots[1].business.name).toBe('Café');
 });
+
+async function place(main_category: 'tours_activities' | 'wellness_medical', subcategory_name: string,
+  name: string, rating: number) {
+  const category = { main_category, subcategory_name } as const;
+  return prisma.business.create({ data: {
+    name, city: 'Tagaytay City', status: 'APPROVED', latitude: 14.1, longtitude: 120.94, rating, min_price: 100,
+    business_category: { create: { subcategory: { connectOrCreate: {
+      where: { main_category_subcategory_name: category }, create: category,
+    } } } },
+  } });
+}
+
+const activitySlots = (body: { days: { slots: { slot: string; business: { name: string } }[] }[] }) =>
+  body.days[0].slots.filter(s => s.slot === 'morning' || s.slot === 'afternoon').map(s => s.business.name);
+
+it('ranks Candidates matching the Traveler\'s interests ahead of higher-rated ones', async () => {
+  await business('accommodation', 'Hotel');
+  await business('food_drinks', 'Café');
+  await place('tours_activities', 'Theme Parks & Attractions', 'Top-rated theme park', 5);
+  await place('tours_activities', 'Cultural & Heritage Tours', 'Glass museum', 3);
+  const single = { ...trip, endDate: trip.startDate };
+
+  const { body: noInterests } = await generate({ ...single, interests: [] }).expect(201);
+  expect(activitySlots(noInterests)).toEqual(['Top-rated theme park', 'Glass museum']);
+
+  const { body: culture } = await generate({ ...single, interests: ['culture'] }).expect(201);
+  expect(activitySlots(culture)).toEqual(['Glass museum', 'Top-rated theme park']);
+});
+
+it('opens the afternoon to spas, never pharmacies, only when the Traveler wants to relax', async () => {
+  await business('accommodation', 'Hotel');
+  await business('food_drinks', 'Café');
+  await place('tours_activities', 'Nature & Adventure', 'Ridge trail', 5);
+  await place('wellness_medical', 'Spas & Massage', 'Hilltop spa', 3);
+  await place('wellness_medical', 'Pharmacies', 'Corner pharmacy', 5);
+  const single = { ...trip, endDate: trip.startDate };
+
+  const { body: nature } = await generate({ ...single, interests: ['nature'] }).expect(201);
+  expect(activitySlots(nature)).toEqual(['Ridge trail', 'Ridge trail']);
+
+  const { body: relax } = await generate({ ...single, interests: ['relax'] }).expect(201);
+  expect(activitySlots(relax)).toEqual(['Ridge trail', 'Hilltop spa']);
+  expect(JSON.stringify(relax)).not.toContain('Corner pharmacy');
+});

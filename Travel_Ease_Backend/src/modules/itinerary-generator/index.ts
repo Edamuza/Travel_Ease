@@ -21,6 +21,22 @@ const slots = [
   { slot: 'dinner', window: windowMinutes('18:00', '21:00'), categories: ['food_drinks'] },
 ] satisfies { slot: string; window: ReturnType<typeof windowMinutes> | null; categories: category[] }[];
 
+type Interest = NonNullable<TripRequest['interests']>[number];
+
+// Interests map to subcategory names. A matching Candidate ranks ahead of
+// higher-rated ones in its Slot; without interests the ranking is unchanged.
+const interestSubcategories: Record<Interest, string[]> = {
+  food: ['Restaurants & Cafés', 'Cafés', 'Bars & Pubs'],
+  nature: ['Nature & Adventure'],
+  adventure: ['Nature & Adventure', 'Theme Parks & Attractions'],
+  culture: ['Cultural & Heritage Tours', 'Local Crafts & Artisans'],
+  relax: ['Spas & Massage', 'Wellness Retreats / Yoga', 'Cafés'],
+};
+
+// "relax" also opens the afternoon to spas and retreats, which live under
+// wellness_medical next to pharmacies, so they are admitted by subcategory.
+const relaxAfternoonSubcategories = ['Spas & Massage', 'Wellness Retreats / Yoga'];
+
 async function publicBusinesses(destination: string) {
   // Prisma cannot trim the stored city. Narrow in SQL, then require exact trimmed equality.
   const city = destination.trim().toLowerCase();
@@ -104,6 +120,10 @@ function distanceOrder(place: Business, lodging: Business) {
 }
 
 function schedule(trip: TripRequest, businesses: Business[], minimum: number) {
+  const wanted = new Set((trip.interests ?? []).flatMap(i => interestSubcategories[i]));
+  const relax = trip.interests?.includes('relax') ?? false;
+  const matchesInterest = (b: Business) =>
+    b.business_category.some(({ subcategory }) => subcategory && wanted.has(subcategory.subcategory_name));
   const dailyPools = [];
   for (let time = Date.parse(trip.startDate); time <= Date.parse(trip.endDate); time += 86400000) {
     const day = new Date(time);
@@ -113,7 +133,8 @@ function schedule(trip: TripRequest, businesses: Business[], minimum: number) {
         if (trip.budgetMax !== undefined && price(business) > trip.budgetMax) return [];
         if (window && !openDuring(business, day.getUTCDay(), window)) return [];
         const match = business.business_category.find(({ subcategory }) =>
-          subcategory && categories.some(c => c === subcategory.main_category));
+          subcategory && (categories.some(c => c === subcategory.main_category) ||
+            (relax && slot === 'afternoon' && relaxAfternoonSubcategories.includes(subcategory.subcategory_name))));
         return match?.subcategory ? [{ business, category: match.subcategory.subcategory_name }] : [];
       });
       const cheapest = candidates.reduce((min, c) => Math.min(min, price(c.business)), Infinity);
@@ -145,7 +166,8 @@ function schedule(trip: TripRequest, businesses: Business[], minimum: number) {
     for (const { slot, candidates, cheapest } of day.otherSlots) {
       const affordable = candidates.filter(c => price(c.business) <= cheapest + spare);
       affordable.sort(({ business: a }, { business: b }) =>
-        count(a) - count(b) || compare(ratingOf(b), ratingOf(a)) ||
+        count(a) - count(b) || Number(matchesInterest(b)) - Number(matchesInterest(a)) ||
+        compare(ratingOf(b), ratingOf(a)) ||
         compare(distanceOrder(a, hotel.business), distanceOrder(b, hotel.business)) || a.business_id - b.business_id);
       const { business, category } = affordable[0];
       visits.set(business.business_id, count(business) + 1);
