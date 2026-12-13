@@ -50,14 +50,16 @@
   text-wrap: nowrap;
   line-height: 22px;
 }
+/* Offline, the connectivity capsule sits between the bar and the day chips. */
 .te-planner-top > .te-planner-days {
-  margin: 8px var(--gutter) 0;
+  margin: calc(8px + var(--net, 0px)) var(--gutter) 0;
+  transition: margin-top .3s var(--spring);
 }
 .te-planner-top .te-planner-settings {
   position: absolute;
-  top: calc(var(--top) + 62px);
+  top: calc(var(--top) + 62px + var(--net, 0px));
   pointer-events: auto;
-  max-height: calc(100dvh - var(--top) - 78px);
+  max-height: calc(100dvh - var(--top) - 78px - var(--net, 0px));
   overflow: auto;
   left: var(--gutter);
   right: var(--gutter);
@@ -269,6 +271,7 @@
   background: var(--paper);
 }
 .te-planner-sheet:has(+ .te-planner-add-bar) { padding-bottom: calc(var(--bottom) + 76px) }
+.te-planner-sheet:has(+ .te-planner-add-bar .te-needs) { padding-bottom: calc(var(--bottom) + 102px) }
 .te-planner-sheet-head, .te-app .te-planner-grabber, .te-app .te-grabber,
 .te-app .te-planner-drag-handle { touch-action: none; user-select: none; -webkit-user-select: none }
 .te-planner-sheet-head, .te-planner-grabber { flex: none }
@@ -339,6 +342,24 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Offline: how fresh the copy on this phone is. */
+.te-planner-saved {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--caption);
+  font-weight: 600;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.te-planner-saved svg {
+  width: 14px;
+  height: 14px;
+  color: var(--tint);
 }
 
 .te-planner-warn-pill {
@@ -566,8 +587,9 @@
 /* Leg connector between stops */
 .te-planner-connector {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 6px 0 6px 26px;
   font-size: 0.8rem;
   color: var(--quiet, #495e71);
@@ -600,6 +622,15 @@
   min-height: 48px;
   border-radius: 28px;
   pointer-events: auto;
+}
+.te-planner-add-bar .te-needs {
+  margin-top: 6px;
+}
+.te-app .te-planner-drag-handle[aria-disabled="true"] {
+  cursor: default;
+}
+.te-planner-preview-actions .te-needs {
+  flex-basis: 100%;
 }
 
 /* Search panel inside sheet */
@@ -843,6 +874,15 @@
   cursor: pointer;
 }
 
+/* Undo offline: the reason sits under the line it explains, in the toast's
+   own ink. */
+.te-app .te-planner-toast .te-needs {
+  justify-content: flex-start;
+  margin-top: 2px;
+  color: inherit;
+  opacity: .78;
+}
+
 /* Trip menu: glass that grows out of the “more” button. */
 .te-menu-scrim {
   position: absolute;
@@ -852,7 +892,7 @@
 .te-menu {
   position: absolute;
   z-index: 7;
-  top: calc(var(--top) + 62px);
+  top: calc(var(--top) + 62px + var(--net, 0px));
   right: var(--gutter);
   display: grid;
   width: max-content;
@@ -1045,7 +1085,7 @@
     padding-top: var(--top);
   }
   .te-planner-top .te-planner-days {
-    margin-top: 0;
+    margin-top: var(--net, 0px);
   }
   .te-planner-sheet-head {
     display: flex;
@@ -1055,6 +1095,7 @@
     padding-bottom: 8px;
   }
   .te-planner-sheet:has(+ .te-planner-add-bar) { padding-bottom: calc(var(--bottom) + 60px) }
+  .te-planner-sheet:has(+ .te-planner-add-bar .te-needs) { padding-bottom: calc(var(--bottom) + 86px) }
   .te-planner-add-bar { padding-block: 8px var(--bottom) }
   .te-planner-body { padding-top: 4px }
 }

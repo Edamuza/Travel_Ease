@@ -37,6 +37,8 @@ html:has(.te-app) {
   --bottom: max(env(safe-area-inset-bottom, 0px), 12px);
   --spring: cubic-bezier(0.2, 0.84, 0.24, 1.03);
   --me: #0a7aff;
+  /* Room the connectivity capsule needs under the navigation; 0 while online. */
+  --net: 0px;
   --gutter: max(var(--side), calc((100% - 620px) / 2));
   font:
     1rem/1.45 -apple-system,
@@ -210,7 +212,7 @@ html:has(.te-app) {
   background-image: linear-gradient(#fff2, transparent 50%, #001e4714);
   box-shadow: inset 0 1px 1px #fff7, inset 0 0 0 var(--hairline) #08204025, 0 4px 12px #0359b42b;
 }
-.te-app :is(.te-action,.te-round,.te-primary,.te-filters button,.te-interests button,.te-planner-chip,.te-planner-btn):active {
+.te-app :is(.te-action,.te-round,.te-primary,.te-filters button,.te-interests button,.te-planner-chip,.te-planner-btn):active:not([aria-disabled="true"]) {
   box-shadow: inset 0 0 0 40px #a5cdff29, var(--edge-light);
 }
 .te-app .te-glass, .te-glass .te-info :is(small,span) {color:var(--ink)}
@@ -453,7 +455,7 @@ html:has(.te-app) {
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  height: calc(var(--top) + 228px);
+  height: calc(var(--top) + 228px + var(--net));
   background: var(--sky) var(--ridge) center bottom / max(100%, 380px) 220px no-repeat;
   mask-image:linear-gradient(black 75%,transparent);
 }
@@ -1584,6 +1586,190 @@ dl.te-group > div + div {
     text-shadow: 0 1px 5px #0006;
   }
 }
+/* Connectivity. One quiet capsule under the navigation says the phone is
+   offline, turns into “Back online”, then leaves. It never takes a tap.
+   --net is the room it needs: screens add it wherever the capsule would
+   otherwise land on their content. */
+.te-net {
+  position: absolute;
+  z-index: 4;
+  inset: calc(var(--top) + 62px) var(--gutter) auto;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.te-app:has(> .te-page > .te-atlas) > .te-net {
+  top: calc(var(--top) + 68px);
+}
+.te-app .te-net-pill {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 7px 16px 7px 13px;
+  border-radius: 22px;
+  color: var(--ink);
+  font-size: var(--caption);
+  font-weight: 600;
+  line-height: 1.3;
+  transform-origin: top center;
+  animation: te-net-in .34s var(--spring) backwards;
+  transition: opacity .18s ease-in, transform .18s ease-in;
+}
+.te-net-pill > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-wrap: balance;
+  animation: te-net-swap .24s ease-out backwards;
+}
+.te-net-pill svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--quiet);
+}
+.te-net-pill[data-state="back"] svg {
+  color: var(--tint);
+}
+.te-net-pill.is-leaving {
+  opacity: 0;
+  transform: translate3d(0,-6px,0) scale(.97);
+}
+@keyframes te-net-in { from { opacity: 0; transform: translate3d(0,-10px,0) scale(.94) } }
+@keyframes te-net-swap { from { opacity: 0; filter: blur(3px) } }
+.te-scroll:not(.te-deep) .te-content > h1 {
+  margin-bottom: calc(6px + var(--net));
+  transition: margin-bottom .3s var(--spring);
+}
+.te-deep > .te-content:first-child {
+  padding-top: calc(var(--top) + 72px + var(--net));
+  transition: padding-top .3s var(--spring);
+}
+.te-app > :is(.te-message, .te-loading),
+.te-atlas > :is(.te-message, .te-loading),
+.te-page > .te-loading {
+  margin-top: calc(var(--top) + 84px + var(--net));
+}
+.te-atlas .te-attribution {
+  top: calc(var(--top) + 78px + var(--net));
+}
+.te-map-tools {
+  top: calc(var(--top) + 112px + var(--net));
+}
+/* Needs a connection: the control stays focusable, dims, and points at one
+   line that says why. */
+.te-app :is(a, button)[aria-disabled="true"]:not(.te-place, .te-trip-delete, .te-generate, .te-primary, .te-planner-btn-primary) {
+  opacity: .48;
+  cursor: default;
+}
+.te-app :is(a, button)[aria-disabled="true"]:not(.te-place, .te-trip-delete, .te-generate, .te-primary, .te-planner-btn-primary):is(:hover, :active) {
+  opacity: .48;
+  scale: none;
+}
+/* A filled button fades toward the paper instead of going see-through, so
+   nothing scrolling behind a docked one shows in it. */
+.te-app :is(.te-primary, .te-planner-btn-primary)[aria-disabled="true"] {
+  background-color: color-mix(in srgb, var(--tint) 30%, var(--paper));
+  background-image: none;
+  color: var(--quiet);
+  box-shadow: none;
+  cursor: default;
+}
+.te-app :is(.te-primary, .te-planner-btn-primary)[aria-disabled="true"]:is(:hover, :active) {
+  opacity: 1;
+  scale: none;
+}
+/* The drawn view is scenery, not the control: only its button dims. */
+.te-generate[aria-disabled="true"] {
+  cursor: default;
+}
+.te-generate[aria-disabled="true"] .te-action {
+  opacity: .48;
+}
+.te-app .te-generate[aria-disabled="true"]:is(:hover, :active) {
+  opacity: 1;
+  scale: none;
+}
+.te-app .te-needs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--quiet);
+  font-weight: 600;
+}
+.te-needs svg {
+  width: 14px;
+  height: 14px;
+}
+.te-app .te-generate:has(+ .te-needs) {
+  margin-bottom: 8px;
+}
+.te-generate + .te-needs {
+  justify-content: flex-start;
+  margin-bottom: 24px;
+}
+.te-dock .te-needs {
+  margin-top: 8px;
+}
+.te-content > p + .te-needs {
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+.te-scroll.te-docked:has(+ .te-dock .te-needs) .te-content {
+  padding-bottom: calc(var(--bottom) + 124px);
+}
+/* Trips offline: what is on this phone, and what still needs one visit online. */
+.te-app .te-saved {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.te-saved svg {
+  width: 14px;
+  height: 14px;
+}
+.te-saved[data-saved] svg {
+  color: var(--tint);
+}
+.te-trip > .te-place[aria-disabled="true"] {
+  cursor: default;
+}
+.te-trip > .te-place[aria-disabled="true"] :is(strong, svg:first-child) {
+  color: var(--quiet);
+}
+.te-app .te-trip > .te-place[aria-disabled="true"]:is(:hover, :active) {
+  opacity: 1;
+  scale: none;
+}
+.te-app .te-trip:has(> .te-trip-delete:focus-visible) > .te-trip-delete[aria-disabled="true"] {
+  opacity: .55;
+  cursor: default;
+}
+/* Offline, tiles that never arrive leave a calm grid, not a grey hole. */
+.te-app[data-net="offline"] .leaflet-container {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--line) 62%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 62%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+.te-atlas .te-map-hint:has(svg) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.te-map-hint svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--quiet);
+}
 @media (hover: hover) {
   .te-app :is(a, button, summary):not(:disabled):hover {
     opacity: 0.85;
@@ -1592,8 +1778,10 @@ dl.te-group > div + div {
 @container (width < 23rem) {
   .te-tools .te-action svg {display:none}
   .te-bar .te-action {padding-inline:10px}
-  .te-content:has(.te-scenery,.te-generate) {padding-top:calc(var(--top) + 72px)}
-  .te-scenery:before {height:calc(var(--top) + 100px + 10rem)}
+  /* The title drops under the bar here, so the capsule's room goes above it. */
+  .te-content:has(.te-scenery,.te-generate) {padding-top:calc(var(--top) + 72px + var(--net));transition:padding-top .3s var(--spring)}
+  .te-scroll:not(.te-deep) .te-content:has(.te-scenery,.te-generate) > h1 {margin-bottom:6px}
+  .te-scenery:before {height:calc(var(--top) + 100px + 10rem + var(--net))}
   .te-scenery {min-height: max(160px, 7rem)}
   .te-bar strong {padding-inline:10px}
   .te-bar:has(.te-tools) strong {font-size:min(.9rem,16px)}

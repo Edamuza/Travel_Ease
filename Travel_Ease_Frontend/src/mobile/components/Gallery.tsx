@@ -10,7 +10,10 @@ export function Gallery({ business: b }: { business: Business }) {
   ];
   const [index, setIndex] = useState(0);
   const pager = useRef<HTMLDivElement>(null);
-  const credit = photoCredits[images[index] ?? ""];
+  // A photo that did not load, offline for one, is not there to be credited.
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  const shown = images[index] && !missing.includes(images[index]) ? images[index] : "";
+  const credit = photoCredits[shown];
   // Keep momentum and paging native. Update the caption only at rest, with a
   // debounced fallback for webviews that don't dispatch scrollend.
   useEffect(() => {
@@ -57,6 +60,16 @@ export function Gallery({ business: b }: { business: Business }) {
               src={src}
               alt={b.name}
               eager={i === 0}
+              onFailed={(failed) =>
+                src &&
+                setMissing((list) =>
+                  failed === list.includes(src)
+                    ? list
+                    : failed
+                      ? [...list, src]
+                      : list.filter((item) => item !== src),
+                )
+              }
             />
           ))}
         </div>
@@ -94,7 +107,7 @@ export function Gallery({ business: b }: { business: Business }) {
           </a>
         </figcaption>
       ) : (
-        images[index]?.startsWith("https://images.unsplash.com/") && (
+        shown.startsWith("https://images.unsplash.com/") && (
           <figcaption>Illustrative photo: Unsplash</figcaption>
         )
       )}

@@ -25,6 +25,12 @@ export interface StopCardProps {
   index: number;
   total: number;
   editable: boolean;
+  /** Offline: the reorder controls stay in place, dimmed, and do nothing. */
+  blocked?: boolean;
+  /** Id of the line that says why, for the blocked controls to point at. */
+  note?: string;
+  /** Offline: say that a leg is measured as the crow flies. */
+  straightLine?: boolean;
   /** False where an order cannot be saved, such as stops without a date. */
   canReorder?: boolean;
   selected: boolean;
@@ -46,6 +52,9 @@ export function StopCard({
   index,
   total,
   editable,
+  blocked = false,
+  note,
+  straightLine = false,
   canReorder = true,
   selected,
   outgoingLeg,
@@ -85,6 +94,11 @@ export function StopCard({
     outgoingLeg.durationSeconds > LONG_LEG_WARNING_SECONDS;
 
   const sortable = editable && canReorder && total > 1;
+  const showOrder = sortable || (blocked && canReorder && total > 1);
+  // Focusable but inert: VoiceOver reads it as dimmed, with the reason.
+  const held = blocked
+    ? ({ "aria-disabled": true, "aria-describedby": note } as const)
+    : null;
   const swipeHandlers = swipe.bind(e => {
     const layer = card.current;
     if (!editable || !layer || !(e.target instanceof Element) || e.target.closest("[data-no-swipe]")) return;
@@ -145,13 +159,13 @@ export function StopCard({
           className={`te-planner-stop ${selected ? "is-selected" : ""}`}
           {...swipeHandlers}
         >
-          {sortable && (
+          {showOrder && (
             <button
               type="button"
               data-no-swipe="true"
               className="te-planner-drag-handle"
               aria-label={`Drag to reorder ${stop.name}`}
-              {...reorderHandlers}
+              {...(sortable ? reorderHandlers : held)}
             >
               <GripVertical size={18} aria-hidden="true" />
             </button>
@@ -207,7 +221,7 @@ export function StopCard({
             </span>
           </button>
 
-          {sortable && (
+          {showOrder && (
             <div className="te-planner-stop-actions">
               <div className="te-planner-order-col">
                 <button
@@ -215,8 +229,9 @@ export function StopCard({
                   data-no-swipe="true"
                   className="te-planner-order-btn"
                   aria-label={`Move ${stop.name} up`}
-                  disabled={index === 0}
-                  onClick={onMoveUp}
+                  disabled={sortable && index === 0}
+                  onClick={sortable ? onMoveUp : undefined}
+                  {...held}
                 >
                   <ChevronUp size={18} aria-hidden="true" />
                 </button>
@@ -225,8 +240,9 @@ export function StopCard({
                   data-no-swipe="true"
                   className="te-planner-order-btn"
                   aria-label={`Move ${stop.name} down`}
-                  disabled={index === total - 1}
-                  onClick={onMoveDown}
+                  disabled={sortable && index === total - 1}
+                  onClick={sortable ? onMoveDown : undefined}
+                  {...held}
                 >
                   <ChevronDown size={18} aria-hidden="true" />
                 </button>
@@ -254,6 +270,12 @@ export function StopCard({
               outgoingLeg.durationSeconds,
             )}
           </span>
+          {straightLine && outgoingLeg.source === "straight" && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>straight-line</span>
+            </>
+          )}
           {legWarnings.length > 0 && (
             <span className="te-planner-warn-pill">
               <AlertTriangle size={12} aria-hidden="true" />

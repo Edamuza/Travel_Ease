@@ -34,7 +34,8 @@ const business = {
   location: { lat: 14.1, lng: 120.95, address: "Tagaytay City" },
 };
 const dates = { start_date: "2032-04-03", end_date: "2032-04-04" };
-const plan = { id: 42, name: "Weekend", ...dates, status: "Draft" };
+// The demo Traveler owns the plans they create.
+const plan = { id: 42, name: "Weekend", ...dates, status: "Draft", user_id: 10 };
 function open(path: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

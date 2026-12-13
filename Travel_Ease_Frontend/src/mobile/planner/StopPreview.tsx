@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   AlertTriangle,
   Clock,
@@ -8,8 +7,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
 import { categories, price, weekdays, type Business } from "../domain";
 import { Gallery } from "../components/Gallery";
+import { NeedsConnection, needsConnection } from "../components/Offline";
 import { Photo, Rating } from "../components/Business";
 import { directionsUrl, formatSlotLabel } from "./helpers";
 import {
@@ -25,6 +26,8 @@ export interface StopPreviewProps {
   business?: Business;
   coords: LatLng | null;
   editable?: boolean;
+  /** Offline: Remove stays in place, dimmed, and says it needs a connection. */
+  blocked?: boolean;
   dayLabelText?: string;
   warnings?: ReadonlyArray<StopWarning>;
   onClose: () => void;
@@ -42,6 +45,7 @@ export function StopPreview({
   business,
   coords,
   editable = false,
+  blocked = false,
   dayLabelText,
   warnings = [],
   onClose,
@@ -50,6 +54,7 @@ export function StopPreview({
   onAddBusiness,
 }: StopPreviewProps) {
   const panel = useRef<HTMLDialogElement>(null);
+  const note = useId();
   useEffect(() => {
     const dialog = panel.current;
     if (dialog?.showModal) dialog.showModal();
@@ -200,11 +205,12 @@ export function StopPreview({
             </a>
           )}
 
-          {stop && editable && onRemove && (
+          {stop && (editable || blocked) && onRemove && (
             <button
               type="button"
               className="te-planner-btn te-planner-btn-danger"
               onClick={() => onRemove(stop)}
+              {...needsConnection(blocked, note)}
             >
               <Trash2 size={16} aria-hidden="true" />
               Remove
@@ -221,6 +227,7 @@ export function StopPreview({
               Add to {dayLabelText || "day"}
             </button>
           )}
+          {stop && blocked && onRemove && <NeedsConnection id={note} />}
         </div>
       </div>
     </dialog>

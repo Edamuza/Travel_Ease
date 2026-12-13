@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   ChevronRight,
   MessageCircle,
   Sparkles,
   Route,
+  WifiOff,
 } from "lucide-react";
 import { Loading, Screen } from "../components/Chrome";
 import { useAssistant } from "./useAssistant";
 import { BusinessLink } from "../components/Business";
+import { NeedsConnection, needsConnection } from "../components/Offline";
+import type { Business } from "../domain";
+import { useIsOffline } from "../offline";
 
 const explanations: Record<string, string> = {
   appleIntelligenceNotEnabled:
@@ -29,17 +34,41 @@ const suggestions = [
   "Where can I go for a nature walk?",
 ];
 
+// Offline, said once and calmly. Apple Intelligence reads the question on the
+// iPhone either way; what it answers with comes from the Businesses directory.
+export const ASK_OFFLINE =
+  "You’re offline. Ask still reads your question on this iPhone. Some places may not show, and saving a trip needs a connection.";
+export const ASK_NO_PLACES =
+  "Ask needs TravelEase’s places, and they aren’t saved on this phone yet. Connect once and they’ll be here next time.";
+export const ASK_LOST =
+  "That one needs a connection. Ask again when you’re back online.";
+export const ASK_UNCHECKED =
+  "Places can’t be checked offline, so they aren’t shown here.";
+
 export default function Ask() {
   const { status, reason, thread, turn, error, clear } = useAssistant();
   const [input, setInput] = useState("");
   const latest = useRef<HTMLDivElement>(null);
   const ready = status.data?.available && !status.isError;
+  const offline = useIsOffline();
+  const cache = useQueryClient();
+  const offlineNote = useId();
+  const needsNote = useId();
+  // Read, never fetched from here: offline it is whatever the phone kept.
+  const placesSaved = !!cache.getQueryData<Business[]>(["mobile", "directory"])
+    ?.length;
+  // Offline with no directory on the phone there is nothing to answer from.
+  const stranded = offline && !placesSaved;
+  // A reply that failed for want of a connection is not an alarm offline.
+  const lost =
+    offline &&
+    (turn.error as { code?: unknown } | null)?.code === "network";
   useEffect(() => {
     if (turn.status !== "idle")
       latest.current?.scrollIntoView?.({ block: "start" });
   }, [turn.status, thread.length]);
   function send(prompt: string) {
-    if (turn.isPending || !prompt.trim()) return;
+    if (turn.isPending || stranded || !prompt.trim()) return;
     setInput("");
     turn.mutate(prompt.trim());
   }
@@ -63,6 +92,7 @@ export default function Ask() {
         className="te-round"
         aria-label="Send"
         disabled={turn.isPending || !input.trim()}
+        {...needsConnection(stranded, offlineNote)}
       >
         <ArrowUp />
       </button>
@@ -99,12 +129,23 @@ export default function Ask() {
           </section>
         ) : (
           <>
+            {offline && (
+              <p id={offlineNote} className="te-location-note te-ask-note">
+                <WifiOff aria-hidden="true" />
+                {stranded ? ASK_NO_PLACES : ASK_OFFLINE}
+              </p>
+            )}
+            {offline && <NeedsConnection id={needsNote} hidden />}
             {!thread.length && turn.isIdle && (
               <section>
                 <h2>What sounds good in Tagaytay?</h2>
                 <div className="te-ask-suggestions">
                   {suggestions.map((prompt) => (
-                    <button key={prompt} onClick={() => send(prompt)}>
+                    <button
+                      key={prompt}
+                      onClick={() => send(prompt)}
+                      {...needsConnection(stranded, offlineNote)}
+                    >
                       {prompt}
                       <ChevronRight aria-hidden="true" />
                     </button>
@@ -144,14 +185,17 @@ export default function Ask() {
                       <div key={b.id}>
                         <BusinessLink business={b} />
                         <Link className="te-action" state={{pushed:true}}
-                          to={planId ? `/trips/${planId}/plan?search=1&business=${b.id}` : `/businesses/${b.id}/add`}>
+                          to={planId ? `/trips/${planId}/plan?search=1&business=${b.id}` : `/businesses/${b.id}/add`}
+                          {...needsConnection(offline, needsNote)}>
                           {planId ? "Add to Day 1" : "Add to trip"}
                         </Link>
                       </div>
                     ))}
                     {missing && (
                       <small>
-                        Some businesses couldn’t be verified and aren’t shown.
+                        {offline
+                          ? ASK_UNCHECKED
+                          : "Some businesses couldn’t be verified and aren’t shown."}
                       </small>
                     )}
                   </div>
@@ -166,6 +210,11 @@ export default function Ask() {
                       <i />
                       <i /> Thinking…
                     </div>
+                  ) : lost ? (
+                    <p className="te-location-note te-ask-note" role="status">
+                      <WifiOff aria-hidden="true" />
+                      {ASK_LOST}
+                    </p>
                   ) : (
                     <p role="alert">{error}</p>
                   )}

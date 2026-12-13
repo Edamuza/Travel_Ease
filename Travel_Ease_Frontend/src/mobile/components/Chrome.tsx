@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   Route,
   UserRound,
+  WifiOff,
 } from "lucide-react";
 import {
   Link,
@@ -114,13 +115,17 @@ export function Loading() {
 export function Failure({
   children,
   retry,
+  offline = false,
 }: {
   children: ReactNode;
   retry: () => void;
+  /** The phone has no connection, rather than the server not answering. */
+  offline?: boolean;
 }) {
+  const Icon = offline ? WifiOff : CloudOff;
   return (
     <section className="te-message" role="alert">
-      <CloudOff aria-hidden="true" />
+      <Icon aria-hidden="true" />
       <p>{children}</p>
       <button className="te-action" onClick={retry}>
         Try again

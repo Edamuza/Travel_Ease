@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSheet } from "../gestures/useSheet";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { X, ChevronLeft } from "lucide-react";
+import { X, ChevronLeft, WifiOff } from "lucide-react";
 import { BusinessLink } from "../components/Business";
 import { LastKnownLocation } from "../components/Location";
 import BusinessMap from "../components/BusinessMap";
@@ -10,6 +10,7 @@ import { coordinates,type Business } from "../domain";
 import { useDirectory } from "../hooks/data";
 import { away, useNearMe } from "../hooks/nearMe";
 import { distanceMeters } from "../location";
+import { useIsOffline, useIsServerUnreachable } from "../offline";
 // The viewport clips the translating preview above the floating tabs.
 function measurePreview(panel: HTMLElement) {
   const full = panel.offsetHeight;
@@ -56,6 +57,8 @@ export default function MapScreen() {
   const {state}=useLocation();
   const navigate=useNavigate();
   const directory = useDirectory();
+  const offline = useIsOffline();
+  const unreachable = useIsServerUnreachable();
   const [params, setParams] = useSearchParams();
   const selected = directory.data?.find(
     (b) => b.id === Number(params.get("business")),
@@ -67,11 +70,16 @@ export default function MapScreen() {
       <h1 className="te-glass" aria-label="Map">
         Tagaytay City
       </h1>
-      {directory.isPending ? (
+      {directory.isPending && !offline ? (
         <Loading />
-      ) : directory.isError ? (
-        <Failure retry={directory.refetch}>
-          Couldn’t load the map. Check your connection.
+      ) : !directory.data ? (
+        // Offline a paused request never settles, so say what is missing.
+        <Failure retry={directory.refetch} offline={offline}>
+          {offline
+            ? "The map’s places aren’t saved on this phone yet. Connect once and they’ll be here next time."
+            : unreachable
+              ? "Couldn’t load the map. Try again in a moment."
+              : "Couldn’t load the map. Check your connection."}
         </Failure>
       ) : (
         directory.data && (
@@ -85,6 +93,12 @@ export default function MapScreen() {
             />
             {selected ? (
               <Preview key={selected.id} business={selected} close={()=>setParams({}, {replace:true,state})}/>
+            ) : offline && count ? (
+              // Tiles come from the network; the pins are already on the phone.
+              <p className="te-map-hint te-glass">
+                <WifiOff aria-hidden="true" />
+                The map may look blank offline. Pins still open.
+              </p>
             ) : (
               <p className="te-map-hint te-glass">
                 {count

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CircleAlert, Undo2, X } from "lucide-react";
 import { useRenamePlan } from "../hooks/data";
+import { isOfflineError } from "./Offline";
 import {
   dismissTripDeletionError,
   holdTripDeletion,
@@ -195,7 +196,9 @@ export function RenameTripSheet({
           ) : rename.isError ? (
             <p role="alert">
               <CircleAlert aria-hidden="true" />
-              Couldn’t rename this trip. Check your connection and try again.
+              {isOfflineError(rename.error)
+                ? "Renaming a trip needs a connection."
+                : "Couldn’t rename this trip. Check your connection and try again."}
             </p>
           ) : null}
           {nearLimit && (

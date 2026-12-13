@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -16,17 +17,29 @@ import {
 import {
   AlertTriangle,
   ChevronLeft,
+  CircleCheck,
   MoreHorizontal,
   Plus,
   Undo2,
-  WifiOff,
   X,
 } from "lucide-react";
 import { planTitle, type Business } from "../domain";
 import { Failure, Loading, Screen } from "../components/Chrome";
+import {
+  NeedsConnection,
+  isOfflineError,
+  needsConnection,
+} from "../components/Offline";
 import { DeleteTripSheet, RenameTripSheet } from "../components/TripSheets";
 import { useTripAccess } from "../hooks/data";
 import { deleteTripWithUndo } from "../hooks/tripDeletion";
+import {
+  formatSavedAt,
+  useIsOffline,
+  useIsServerUnreachable,
+  usePlanCacheInfo,
+  usePrefetchPlanForOffline,
+} from "../offline";
 import {
   TAGAYTAY_CENTER,
   buildLegs,
@@ -96,6 +109,17 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     reorderDay,
   } = usePlanDays(resolvedPlanId, { onOrderError: () => setOrderError(true) });
   const access = useTripAccess(plan);
+  // While online, keep a copy of the trip and its places for later.
+  usePrefetchPlanForOffline(
+    Number.isFinite(resolvedPlanId) ? resolvedPlanId : undefined,
+  );
+  const saved = usePlanCacheInfo(resolvedPlanId);
+  // Offline means the phone has no connection. A server that does not answer
+  // is not that: nothing is dimmed, and a request that fails says so itself.
+  const isOffline = useIsOffline();
+  const unreachable = useIsServerUnreachable();
+  const needsNote = useId();
+  const undoNote = useId();
 
   const [selectedDate, setSelectedDate] = useState<string | undefined>(
     state?.added,
@@ -128,9 +152,18 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     deleteStop.isPending ||
     restoreStop.isPending;
   const headerRef = useRef<HTMLElement>(null);
-  const [isOffline, setIsOffline] = useState(
-    () => typeof navigator !== "undefined" && navigator.onLine === false,
-  );
+  // Losing the connection closes search and puts the Rename and Delete sheets
+  // away, as Trips does: nothing can be written until it is back. The menu
+  // stays, since its items dim and say why.
+  const [wasOffline, setWasOffline] = useState(isOffline);
+  if (wasOffline !== isOffline) {
+    setWasOffline(isOffline);
+    if (isOffline) {
+      setSearchOpen(false);
+      setPreviewBusiness(null);
+      setTripSheet(null);
+    }
+  }
 
   const containerRef = useRef<HTMLDivElement>(null);
   const stopCardRefs = useRef<Map<number, HTMLLIElement>>(new Map());
@@ -156,22 +189,6 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => {
-      setIsOffline(true);
-      setSearchOpen(false);
-      setPreviewBusiness(null);
-    };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-    };
-  }, []);
-
-  useEffect(() => {
     return () => {
       if (undoTimer.current) clearTimeout(undoTimer.current);
     };
@@ -188,7 +205,12 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     stops: [],
   };
 
-  const editable = plan?.status === "Draft" && !isOffline;
+  const draft = plan?.status === "Draft";
+  // Stops are the owner's, an Admin's or an Editor's to change; a Viewer reads.
+  const mayEdit = draft && access.canReorder;
+  const editable = mayEdit && !isOffline;
+  // Offline the same controls stay in place, dimmed, and say why.
+  const blocked = mayEdit && isOffline;
   const searching = searchOpen && editable;
   const slot = chosenSlot ?? suggestSlot(activeDay.stops);
   function reorder(from: number, to: number) {
@@ -208,7 +230,9 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     () => buildLegs(activeDay.stops),
     [activeDay.stops],
   );
-  const legs = useRoute(straightLegs);
+  const roadLegs = useRoute(straightLegs);
+  // Road routes need the network. Offline every leg is the straight line.
+  const legs = isOffline ? straightLegs : roadLegs;
 
   const legsByFromStop = useMemo(() => {
     const map = new Map<number, (typeof legs)[number]>();
@@ -325,7 +349,12 @@ export function TripPlanner({ planId }: TripPlannerProps) {
     setError(null);
     restoreStop.mutate(deletedSnapshot, {
       onSuccess: () => setDeletedSnapshot(null),
-      onError: () => setError("Couldn’t restore this stop. Try Undo again."),
+      onError: (cause) =>
+        setError(
+          isOfflineError(cause)
+            ? "Undo needs a connection. Try it again once you’re back online."
+            : "Couldn’t restore this stop. Try Undo again.",
+        ),
     });
   }
 
@@ -390,7 +419,13 @@ export function TripPlanner({ planId }: TripPlannerProps) {
   if (isError || (isLoading && isOffline)) {
     return (
       <Screen title="Trip planner" back="/trips">
-        <Failure retry={refetch}>Couldn’t open this trip planner.</Failure>
+        <Failure retry={refetch} offline={isOffline}>
+          {isOffline
+            ? "This trip isn’t saved on this phone. Open it online once to keep a copy."
+            : unreachable
+              ? "Couldn’t load this trip. Try again in a moment."
+              : "Couldn’t open this trip planner."}
+        </Failure>
       </Screen>
     );
   }
@@ -485,7 +520,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
             <label>
               Party size
               <input
-                disabled={!editable}
+                disabled={!draft || isOffline}
                 type="number"
                 onFocus={(event) => event.currentTarget.select()}
                 min={1}
@@ -503,7 +538,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
             <label>
               Daily budget (PHP, total for group)
               <input
-                disabled={!editable}
+                disabled={!draft || isOffline}
                 type="number"
                 min={0}
                 step={1}
@@ -593,10 +628,10 @@ export function TripPlanner({ planId }: TripPlannerProps) {
                 Day {activeDay.dayNumber} · {activeDay.stops.length}{" "}
                 {activeDay.stops.length === 1 ? "stop" : "stops"}
               </h2>
-              {isOffline && (
-                <span className="te-planner-warn-pill">
-                  <WifiOff size={12} aria-hidden="true" />
-                  Offline read-only
+              {(isOffline || unreachable) && saved.savedAt !== null && (
+                <span className="te-planner-saved">
+                  <CircleCheck aria-hidden="true" />
+                  {formatSavedAt(saved.savedAt)}
                 </span>
               )}
             </div>
@@ -607,6 +642,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
                   <span>
                     {legs.some((leg) => leg.source === "straight") ? "≈ " : ""}
                     {formatDistance(totals.distanceMeters)}
+                    {isOffline && " straight-line"}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
@@ -676,6 +712,9 @@ export function TripPlanner({ planId }: TripPlannerProps) {
                     index={index}
                     total={activeDay.stops.length}
                     editable={editable && !saving}
+                    blocked={blocked}
+                    note={needsNote}
+                    straightLine={isOffline}
                     canReorder={!!activeDay.date && access.canReorder}
                     selected={stop.activity.activity_id === selectedStopId}
                     outgoingLeg={leg}
@@ -700,17 +739,19 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           )}
         </div>
       </section>
-      {!searching && editable && (
+      {!searching && (editable || blocked) && (
         <div className="te-planner-add-bar">
           <button
             type="button"
             className="te-planner-btn te-planner-btn-primary te-planner-add-btn"
             disabled={saving}
             onClick={openSearch}
+            {...needsConnection(blocked, needsNote)}
           >
             <Plus size={18} aria-hidden="true" />
             Add a place
           </button>
+          {blocked && <NeedsConnection id={needsNote} />}
         </div>
       )}
 
@@ -752,8 +793,16 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           restore={() => menuButton.current}
           onCancel={() => setTripSheet(null)}
           onConfirm={() => {
+            try {
+              deleteTripWithUndo(client, plan);
+            } catch (cause) {
+              if (!isOfflineError(cause)) throw cause;
+              // The connection went between the sheet opening and this tap.
+              setTripSheet(null);
+              setError("Deleting a trip needs a connection.");
+              return;
+            }
             // Trips takes over: the row is already gone and Undo waits there.
-            deleteTripWithUndo(client, plan);
             navigate("/trips", { replace: true });
           }}
         />
@@ -769,6 +818,7 @@ export function TripPlanner({ planId }: TripPlannerProps) {
           business={previewBusiness ?? undefined}
           coords={focusTarget}
           editable={editable && !saving}
+          blocked={blocked}
           dayLabelText={`Day ${activeDay.dayNumber}`}
           warnings={
             previewStop
@@ -798,11 +848,14 @@ export function TripPlanner({ planId }: TripPlannerProps) {
             {deletedSnapshot.activity.business?.name ||
               deletedSnapshot.activity.name ||
               "stop"}
+            {blocked && <NeedsConnection id={undoNote} />}
           </span>
+          {/* Offline, Undo stays reachable, dimmed, and says why. */}
           <button
             type="button"
-            disabled={saving || !editable}
+            disabled={saving || !mayEdit}
             onClick={handleUndoDelete}
+            {...needsConnection(blocked, undoNote)}
           >
             <Undo2 size={14} aria-hidden="true" style={{ marginRight: 4 }} />
             Undo

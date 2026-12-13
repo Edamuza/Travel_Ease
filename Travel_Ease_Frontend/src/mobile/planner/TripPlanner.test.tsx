@@ -10,6 +10,15 @@ import {
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { undoTripDeletion } from "../hooks/tripDeletion";
+import {
+  goOffline,
+  goOnline,
+  goUnreachable,
+  loseConnectionQuietly,
+  resetOffline,
+  savePlan,
+  usePrefetchPlanForOffline,
+} from "../testing/offlineMock";
 import { TripPlanner } from "./TripPlanner";
 import { NewTripFlow } from "./NewTripFlow";
 import type { PlannerActivity } from "./types";
@@ -24,6 +33,11 @@ const { post, get, remove, list, put } = vi.hoisted(() => ({
 vi.mock("../../services/api", () => ({
   default: { post, get, delete: remove, put },
   businessApi: { getBusinesses: list },
+}));
+// The offline module's contract is replaced by a stand-in the tests can steer.
+vi.mock("../offline", async (original) => ({
+  ...(await original<object>()),
+  ...(await import("../testing/offlineMock")),
 }));
 // jsdom does not lay out Leaflet SVG layers. The app route tests mount the actual map.
 vi.mock("./PlannerMap", () => ({ PlannerMap: () => null }));
@@ -79,6 +93,7 @@ function open(path = "/trips/42/plan") {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  resetOffline();
   localStorage.clear();
   plan.name = "Ridge trip";
   plan.user_id = 10;
@@ -277,20 +292,99 @@ it("Fill my days generates one draft with party size, interests and budget", asy
     travelerType: "not_stated",
   });
 });
-it("retains the cached itinerary read-only when the device goes offline", async () => {
+// Focusable and announced as dimmed, with the reason, rather than disabled.
+function expectNeedsConnection(control: HTMLElement) {
+  expect(control).toHaveAttribute("aria-disabled", "true");
+  expect(control).not.toBeDisabled();
+  expect(control).toHaveAccessibleDescription("Needs a connection");
+}
+it("keeps the saved itinerary offline, with straight-line legs and edit controls that say they need a connection", async () => {
+  savePlan(42, {
+    savedAt: new Date().setHours(9, 42, 0, 0),
+    complete: true,
+  });
   open();
   await screen.findByText("3.6 km · 6 min");
-  fireEvent(window, new Event("offline"));
-  expect(screen.getByText("Offline read-only")).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: "Add a place" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument();
+  act(() => goOffline());
+  // Stops, slots and photos stay; road routes give way to the straight line.
   expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(screen.getByText("Morning")).toBeVisible();
+  const leg = screen.getByTestId("planner-leg-1-2");
+  expect(leg).toHaveTextContent("≈ 2.2 km · 4 min");
+  expect(within(leg).getByText("straight-line")).toBeVisible();
+  expect(screen.getByTestId("day-totals")).toHaveTextContent(
+    "≈ 2.2 km straight-line·4 min driving·₱600 est.",
+  );
+  expect(screen.queryByText("3.6 km · 6 min")).not.toBeInTheDocument();
+  expect(screen.getByText("Saved today 9:42")).toBeVisible();
+
+  const add = screen.getByRole("button", { name: "Add a place" });
+  expectNeedsConnection(add);
+  fireEvent.click(add);
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+
+  const up = screen.getByRole("button", { name: "Move Ridge Café up" });
+  for (const control of [
+    up,
+    screen.getByRole("button", { name: "Move Lake Park down" }),
+    screen.getByRole("button", { name: "Drag to reorder Lake Park" }),
+  ])
+    expectNeedsConnection(control);
+  fireEvent.click(up);
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  // Nor can a stop be swiped away.
+  expect(screen.queryByLabelText("Remove Lake Park")).not.toBeInTheDocument();
+
   fireEvent.click(screen.getByText("Lake Park"));
+  const preview = screen.getByRole("dialog", { name: "Lake Park" });
+  const removeStop = within(preview).getByRole("button", { name: "Remove" });
+  expectNeedsConnection(removeStop);
+  expect(within(preview).getByText("Needs a connection")).toBeVisible();
+  fireEvent.click(removeStop);
+  expect(preview).toBeVisible();
   expect(
-    screen.queryByRole("button", { name: "Remove" }),
+    within(preview).queryByRole("group", { name: "Change slot" }),
   ).not.toBeInTheDocument();
-  fireEvent(window, new Event("online"));
+  fireEvent.click(within(preview).getByRole("button", { name: "Close preview" }));
+  expect(remove).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  // Back online the roads return and everything can be edited again.
+  act(() => goOnline());
+  expect(await screen.findByText("3.6 km · 6 min")).toBeVisible();
+  expect(screen.queryByText("straight-line")).not.toBeInTheDocument();
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add a place" })).not.toHaveAttribute(
+    "aria-disabled",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Move Ridge Café up" }));
+  await waitFor(() => expect(order()).toEqual(["Ridge Café", "Lake Park"]));
+});
+it("closes search when the connection drops and keeps it closed", async () => {
+  open("/trips/42/plan?search=1");
+  expect(await screen.findByRole("searchbox")).toBeVisible();
+  act(() => goOffline());
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  act(() => goOnline());
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add a place" })).toBeEnabled();
+});
+it("says so when a trip that was never opened online isn't on this phone", async () => {
+  goOffline();
+  open();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This trip isn’t saved on this phone. Open it online once to keep a copy.",
+  );
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByTestId("trip-planner")).not.toBeInTheDocument();
+});
+it("asks for a copy of the opened trip to be kept for offline", async () => {
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  expect(usePrefetchPlanForOffline).toHaveBeenCalledWith(42);
 });
 it("keeps search and the chosen slot available after a failed Add", async () => {
   post.mockRejectedValueOnce(new Error("no zone"));
@@ -615,6 +709,19 @@ it.each([
     } else {
       for (const control of controls) expect(control).not.toBeInTheDocument();
     }
+    // Adding and removing stops goes with reordering them.
+    expect(!!screen.queryByRole("button", { name: "Add a place" })).toBe(reorder);
+    // The swipe's own Remove is hidden from VoiceOver until a stop is pulled.
+    expect(!!screen.queryByLabelText("Remove Lake Park")).toBe(reorder);
+    fireEvent.click(screen.getByText("Lake Park"));
+    const preview = screen.getByRole("dialog", { name: "Lake Park" });
+    expect(!!within(preview).queryByRole("button", { name: "Remove" })).toBe(
+      reorder,
+    );
+    expect(
+      !!within(preview).queryByRole("group", { name: "Change slot" }),
+    ).toBe(reorder);
+    fireEvent.click(within(preview).getByRole("button", { name: "Close preview" }));
     fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
@@ -624,6 +731,31 @@ it.each([
     expect(screen.getByRole("menu").querySelector("hr")).toBeNull();
   },
 );
+it("gives a Viewer nothing to edit: no search, and no dimmed controls offline", async () => {
+  plan.user_id = 77;
+  role = { isOwner: false, role: "Viewer" };
+  open("/trips/42/plan?search=1");
+  await screen.findByText("3.6 km · 6 min");
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith("/travel_plan/42/user-role"),
+  );
+  await act(async () => {});
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  act(() => goOffline());
+  // Reading still works; nothing is promised for when the connection is back.
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(screen.getByTestId("day-totals")).toHaveTextContent("straight-line");
+  expect(
+    screen.queryByRole("button", { name: "Add a place" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /^(Move|Drag to reorder) / }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+});
 it("offers the owner Rename, Delete and reordering without asking for a role", async () => {
   open();
   await screen.findByText("3.6 km · 6 min");
@@ -777,3 +909,183 @@ it("puts the stops back when the order is refused a second time", async () => {
     [2, 1],
   ]);
 });
+
+// The server not answering is not the phone being offline (#15 review).
+it("keeps every control working when it is the server that can't be reached", async () => {
+  savePlan(42, {
+    savedAt: new Date().setHours(9, 42, 0, 0),
+    complete: true,
+  });
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  act(() => goUnreachable());
+  // The saved trip stays, says when it was saved, and nothing is dimmed.
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(screen.getByText("Saved today 9:42")).toBeVisible();
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
+  expect(screen.queryByText("straight-line")).not.toBeInTheDocument();
+  for (const control of [
+    screen.getByRole("button", { name: "Add a place" }),
+    screen.getByRole("button", { name: "Move Ridge Café up" }),
+    screen.getByRole("button", { name: "Drag to reorder Lake Park" }),
+  ]) {
+    expect(control).toBeEnabled();
+    expect(control).not.toHaveAttribute("aria-disabled");
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+  for (const item of ["Rename", "Delete trip"])
+    expect(screen.getByRole("menuitem", { name: item })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  // A request is still sent; if it fails it says so in the ordinary way.
+  fireEvent.click(screen.getByRole("button", { name: "Add a place" }));
+  expect(screen.getByRole("searchbox")).toBeVisible();
+});
+it("says a trip couldn't be loaded, not that it isn't saved, when the server can't be reached", async () => {
+  get.mockRejectedValue(new Error("Network Error"));
+  goUnreachable();
+  open();
+  const failure = await screen.findByRole("alert");
+  expect(failure).toHaveTextContent(
+    "Couldn’t load this trip. Try again in a moment.",
+  );
+  expect(failure).not.toHaveTextContent(/saved on this phone|offline/i);
+  // Try again really asks again.
+  const asked = get.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(asked));
+});
+it("puts the Delete and Rename sheets away when the phone goes offline", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  await openMenu("Delete trip");
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  act(() => goOffline());
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  act(() => goOnline());
+  // It does not come back by itself with the connection.
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+  await openMenu("Rename");
+  expect(screen.getByRole("dialog", { name: "Rename trip" })).toBeVisible();
+  act(() => goOffline());
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Page")).toHaveTextContent(
+    "/trips/42/plan",
+  );
+  expect(remove).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
+  expect(errors).not.toHaveBeenCalled();
+});
+it("says Delete needs a connection when it drops between the question and the tap", async () => {
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  await openMenu("Delete trip");
+  // navigator.onLine can flip without an event: the write is what finds out.
+  loseConnectionQuietly();
+  expect(() =>
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" })),
+  ).not.toThrow();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Deleting a trip needs a connection.",
+  );
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  // The trip is still open and nothing was sent or hidden.
+  expect(screen.getByLabelText("Page")).toHaveTextContent(
+    "/trips/42/plan",
+  );
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+  expect(remove).not.toHaveBeenCalled();
+});
+it("says Rename needs a connection when it drops just before Save", async () => {
+  open();
+  await screen.findByText("3.6 km · 6 min");
+  await openMenu("Rename");
+  fireEvent.change(screen.getByLabelText("Trip name"), {
+    target: { value: "Lake trip" },
+  });
+  loseConnectionQuietly();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  // The write refuses and every screen hears of it, which closes the sheet.
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(put).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    "Ridge trip",
+  );
+});
+it("keeps Undo reachable offline, dimmed, saying it needs a connection", async () => {
+  open();
+  fireEvent.click(await screen.findByText("Lake Park"));
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  expect(undo).toBeEnabled();
+  expect(undo).not.toHaveAttribute("aria-disabled");
+  act(() => goOffline());
+  expectNeedsConnection(undo);
+  // The reason is on the toast itself, where the eye already is.
+  expect(
+    within(undo.closest(".te-planner-toast")!).getByText("Needs a connection"),
+  ).toBeVisible();
+  fireEvent.click(undo);
+  expect(post).not.toHaveBeenCalled();
+  expect(order()).toEqual(["Ridge Café"]);
+  // Back online it restores the stop.
+  act(() => goOnline());
+  expect(undo).not.toHaveAttribute("aria-disabled");
+  fireEvent.click(undo);
+  await screen.findByText("Lake Park");
+  expect(order()).toEqual(["Lake Park", "Ridge Café"]);
+});
+it.each([
+  { as: "Editor", rename: false },
+  { as: "Admin", rename: true },
+])(
+  "offline, dims what a saved $as may do instead of hiding it",
+  async ({ as, rename }) => {
+    plan.user_id = 77;
+    role = { isOwner: false, role: as };
+    open();
+    await screen.findByText("3.6 km · 6 min");
+    // The role is asked for once, online, and kept with the trip.
+    await screen.findByRole("button", { name: "Add a place" });
+    const asked = get.mock.calls.filter(
+      ([url]) => url === "/travel_plan/42/user-role",
+    ).length;
+    act(() => goOffline());
+    for (const control of [
+      screen.getByRole("button", { name: "Add a place" }),
+      screen.getByRole("button", { name: "Move Ridge Café up" }),
+      screen.getByRole("button", { name: "Move Lake Park down" }),
+      screen.getByRole("button", { name: "Drag to reorder Lake Park" }),
+    ])
+      expectNeedsConnection(control);
+    fireEvent.click(screen.getByText("Lake Park"));
+    const preview = screen.getByRole("dialog", { name: "Lake Park" });
+    expectNeedsConnection(
+      within(preview).getByRole("button", { name: "Remove" }),
+    );
+    fireEvent.click(within(preview).getByRole("button", { name: "Close preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trip options" }));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(
+      rename ? ["Rename", "Budget and party size"] : ["Budget and party size"],
+    );
+    if (rename) {
+      const item = screen.getByRole("menuitem", { name: "Rename" });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription("Rename needs a connection.");
+    }
+    // Nothing was asked of the server while offline.
+    expect(
+      get.mock.calls.filter(([url]) => url === "/travel_plan/42/user-role")
+        .length,
+    ).toBe(asked);
+    expect(put).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  },
+);

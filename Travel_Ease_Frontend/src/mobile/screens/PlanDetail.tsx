@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useLocation,useParams } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { Failure, Loading, Screen } from "../components/Chrome";
 import { Photo,Rating } from "../components/Business";
-import { useDirectory,useActivities, useDeleteActivity, usePlan } from "../hooks/data";
+import { NeedsConnection, needsConnection } from "../components/Offline";
+import { useDirectory,useActivities, useDeleteActivity, usePlan, useTripAccess } from "../hooks/data";
 import { categories, dayLabel, planDates,planTitle, timeline } from "../domain";
+import { useIsOffline, useIsServerUnreachable } from "../offline";
 export default function PlanDetail() {
   const id = Number(useParams().id);
   const detail = usePlan(id),
@@ -16,17 +18,37 @@ export default function PlanDetail() {
   const trigger=useRef<HTMLButtonElement>(null);
   const [removed,setRemoved]=useState(false);
   const plan = detail.data;
-  const editable = plan?.status === "Draft";
+  const access = useTripAccess(plan);
+  const offline = useIsOffline();
+  const unreachable = useIsServerUnreachable();
+  const note = useId();
+  // Activities are the owner's, an Admin's or an Editor's to change.
+  const mayEdit = plan?.status === "Draft" && access.canReorder;
+  // Offline their controls stay in place, dimmed, and say why.
+  const blocked = mayEdit && offline;
+  // Losing the connection puts an open "Remove this activity?" away.
+  const [wasOffline, setWasOffline] = useState(offline);
+  if (wasOffline !== offline) {
+    setWasOffline(offline);
+    if (offline) setConfirm(undefined);
+  }
+  // A saved copy is shown even when refreshing it failed.
+  const missing = !plan || !activities.data;
   return (
     <Screen title={plan ? planTitle(plan) : "Travel plan"} back="/trips">
-      {detail.isError || activities.isError ? (
+      {missing && (detail.isError || activities.isError || offline) ? (
         <Failure
+          offline={offline}
           retry={() => {
             void detail.refetch();
             void activities.refetch();
           }}
         >
-          Couldn’t open this plan.
+          {offline
+            ? "This trip isn’t saved on this phone. Open it online once to keep a copy."
+            : unreachable
+              ? "Couldn’t load this trip. Try again in a moment."
+              : "Couldn’t open this plan."}
         </Failure>
       ) : !plan || !activities.data ? (
         <Loading />
@@ -36,6 +58,7 @@ export default function PlanDetail() {
           <p>
             {plan.status} · {planDates(plan)}
           </p>
+          {blocked && <NeedsConnection id={note} />}
           {plan.accommodation &&
             !activities.data.some((a) => a.notes === "lodging") && (
               <Link
@@ -46,11 +69,12 @@ export default function PlanDetail() {
                 Lodging: {plan.accommodation.name}
               </Link>
             )}
-          {!plan.start_date && editable && (
+          {!plan.start_date && mayEdit && (
             <Link
               className="te-action"
               state={{ pushed: true }}
               to={`/pick?plan=${id}`}
+              {...needsConnection(blocked, note)}
             >
               <Plus aria-hidden="true" />
               Add activity
@@ -88,7 +112,7 @@ export default function PlanDetail() {
                         ) : (
                           label
                         )}
-                        {editable && (
+                        {mayEdit && (
                           <button
                             aria-label={`Delete ${name}`}
                             className="te-round"
@@ -99,6 +123,7 @@ export default function PlanDetail() {
                               remove.reset();
                               setConfirm(item.activity_id);
                             }}
+                            {...needsConnection(blocked, note)}
                           >
                             <Trash2 />
                           </button>
@@ -135,11 +160,12 @@ export default function PlanDetail() {
                 })}
               </ol>
               {!items.length && <p>No activities yet.</p>}
-              {editable && date && (
+              {mayEdit && date && (
                 <Link
                   className="te-action"
                   state={{ pushed: true }}
                   to={`/pick?plan=${id}&date=${date}`}
+                  {...needsConnection(blocked, note)}
                 >
                   <Plus aria-hidden="true" />
                   Add activity

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChevronRight, Clock3, MapPin, Plus, Navigation } from "lucide-react";
 import { useBusinessDetail } from "../../features/businesses/queries";
@@ -13,7 +13,9 @@ import {
 import { Loading, Failure, Screen } from "../components/Chrome";
 import { Rating } from "../components/Business";
 import { Gallery } from "../components/Gallery";
+import { NeedsConnection, needsConnection } from "../components/Offline";
 import BusinessMap from "../components/BusinessMap";
+import { useIsOffline } from "../offline";
 
 function Hours({ hours }: { hours: Business["hours"] }) {
   const [now, setNow] = useState(() => new Date());
@@ -57,11 +59,19 @@ function Hours({ hours }: { hours: Business["hours"] }) {
 export default function Detail() {
   const { id } = useParams();
   const detail = useBusinessDetail(id);
+  const offline = useIsOffline();
+  const note = useId();
   const b = detail.data;
   if (!b)
     return (
       <Screen back="/" title="Business">
-        {detail.isError ? (
+        {offline ? (
+          // Offline a paused request never settles, so say what is missing.
+          <Failure retry={detail.refetch} offline>
+            This place isn’t saved on this phone. Open it online once to keep
+            a copy.
+          </Failure>
+        ) : detail.isError ? (
           <Failure retry={detail.refetch}>Couldn’t load this business.</Failure>
         ) : (
           <Loading />
@@ -75,14 +85,18 @@ export default function Detail() {
       back="/"
       hero={<Gallery business={b} />}
       footer={
-        <Link
-          className="te-primary"
-          state={{ pushed: true }}
-          to={`/businesses/${b.id}/add`}
-        >
-          <Plus aria-hidden="true" />
-          Add to trip
-        </Link>
+        <>
+          <Link
+            className="te-primary"
+            state={{ pushed: true }}
+            to={`/businesses/${b.id}/add`}
+            {...needsConnection(offline, note)}
+          >
+            <Plus aria-hidden="true" />
+            Add to trip
+          </Link>
+          {offline && <NeedsConnection id={note} />}
+        </>
       }
     >
       <div className="te-meta">

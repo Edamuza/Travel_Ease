@@ -4,6 +4,21 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MobileApp from "../MobileApp";
 import {
+  BACK_ONLINE_MESSAGE,
+  BACK_ONLINE_MS,
+  OFFLINE_MESSAGE,
+  REACHED_MESSAGE,
+  UNREACHABLE_MESSAGE,
+} from "../components/Offline";
+import {
+  goOffline,
+  goOnline,
+  goUnreachable,
+  loseConnectionQuietly,
+  resetOffline,
+  savePlan,
+} from "../testing/offlineMock";
+import {
   dismissTripDeletionError,
   undoTripDeletion,
 } from "../hooks/tripDeletion";
@@ -18,6 +33,11 @@ const { post, get, remove, put, list } = vi.hoisted(() => ({
 vi.mock("../../services/api", () => ({
   default: { post, get, delete: remove, put },
   businessApi: { getBusinesses: list },
+}));
+// The offline module's contract is replaced by a stand-in the tests can steer.
+vi.mock("../offline", async (original) => ({
+  ...(await original<object>()),
+  ...(await import("../testing/offlineMock")),
 }));
 // jsdom does not lay out Leaflet; the planner's map is covered elsewhere.
 vi.mock("../planner/PlannerMap", () => ({ PlannerMap: () => null }));
@@ -78,6 +98,7 @@ beforeEach(() => {
     toFake: ["setTimeout", "clearTimeout", "Date"],
   });
   localStorage.clear();
+  resetOffline();
   server = [weekend, generated];
   roles = {};
   visibility = "visible";
@@ -450,4 +471,203 @@ it("says a backgrounded delete failed only once the server still lists the trip"
   ).toBeVisible();
   expect(row(/Weekend/)).toBeInTheDocument();
   expect(remove).toHaveBeenCalledTimes(1);
+});
+
+// Offline (#15): Trips shows what is on this phone and blocks what isn't.
+const nineFortyTwo = () => new Date().setHours(9, 42, 0, 0);
+const banner = () => screen.getByTestId("connectivity");
+
+it("shows the offline banner, turns it into Back online, then hides it", async () => {
+  open();
+  await screen.findByRole("link", { name: /Weekend/ });
+  expect(banner()).toBeEmptyDOMElement();
+  act(() => goOffline());
+  expect(banner()).toHaveTextContent(OFFLINE_MESSAGE);
+  wait(30_000);
+  expect(banner()).toHaveTextContent(OFFLINE_MESSAGE);
+  act(() => goOnline());
+  expect(banner()).toHaveTextContent(BACK_ONLINE_MESSAGE);
+  expect(screen.queryByText(OFFLINE_MESSAGE)).not.toBeInTheDocument();
+  wait(BACK_ONLINE_MS);
+  // The capsule fades for a moment before it is taken away.
+  wait(600);
+  expect(banner()).toBeEmptyDOMElement();
+});
+
+it("offline, tells a trip saved on this phone from one that still needs opening online", async () => {
+  savePlan(42, { savedAt: nineFortyTwo(), complete: true });
+  open();
+  const savedRow = await screen.findByRole("link", { name: /Weekend/ });
+  const waiting = screen.getByRole("link", { name: /Tagaytay · Dec 26–27/ });
+  // Online the list stays as it was: nothing about saving.
+  expect(screen.queryByText(/Saved today|Open online to save/)).not.toBeInTheDocument();
+  expect(waiting).not.toHaveAttribute("aria-disabled");
+
+  act(() => goOffline());
+  expect(savedRow).toHaveTextContent("Saved today 9:42");
+  expect(savedRow).not.toHaveAttribute("aria-disabled");
+  expect(savedRow).toHaveAttribute("href", "/trips/42");
+  expect(waiting).toHaveTextContent("Open online to save");
+  expect(waiting).not.toHaveTextContent("Saved");
+  expect(waiting).toHaveAttribute("aria-disabled", "true");
+  // The waiting row stays put; it would only open onto an empty planner.
+  fireEvent.click(waiting);
+  expect(screen.getByRole("heading", { name: "Trips" })).toBeVisible();
+  expect(screen.queryByTestId("trip-planner")).not.toBeInTheDocument();
+  expect(get).not.toHaveBeenCalledWith("/travel_plan/plans/43");
+
+  act(() => goOnline());
+  expect(screen.queryByText(/Saved today|Open online to save/)).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: /Tagaytay · Dec 26–27/ }),
+  ).not.toHaveAttribute("aria-disabled");
+});
+
+it("offline, a trip whose places are not all on the phone opens as partly saved", async () => {
+  savePlan(42, { savedAt: nineFortyTwo(), complete: false });
+  open();
+  const partly = await screen.findByRole("link", { name: /Weekend/ });
+  act(() => goOffline());
+  expect(partly).toHaveTextContent("Partly saved");
+  expect(partly).not.toHaveAttribute("aria-disabled");
+});
+
+it("offline, Delete and the ways to start a trip stay reachable, dimmed, and say why", async () => {
+  open();
+  const remove$ = await screen.findByRole("button", { name: "Delete Weekend" });
+  act(() => goOffline());
+  for (const control of [
+    remove$,
+    screen.getByRole("link", { name: "New plan" }),
+    screen.getByRole("link", { name: /Generate trip/ }),
+  ]) {
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(control).toHaveAccessibleDescription("Needs a connection");
+  }
+  expect(screen.getByText("Needs a connection")).toBeVisible();
+  fireEvent.click(remove$);
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "New plan" }));
+  fireEvent.click(screen.getByRole("link", { name: /Generate trip/ }));
+  expect(screen.getByRole("heading", { name: "Trips" })).toBeVisible();
+  wait(20_000);
+  expect(remove).not.toHaveBeenCalled();
+
+  act(() => goOnline());
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
+  await confirmDelete("Weekend");
+  expect(row(/Weekend/)).not.toBeInTheDocument();
+});
+
+it("puts away a Delete question that was open when the connection dropped", async () => {
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Weekend" }));
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  act(() => goOffline());
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(row(/Weekend/)).toBeInTheDocument();
+  wait(20_000);
+  expect(remove).not.toHaveBeenCalled();
+});
+
+it("offline with no trips on the phone, says what is missing and how to get them", async () => {
+  get.mockRejectedValue(new Error("Network Error"));
+  open();
+  expect(await screen.findByText("Couldn’t load travel plans.")).toBeVisible();
+  act(() => goOffline());
+  expect(
+    screen.getByText(
+      "Your trips aren’t saved on this phone yet. Connect once and they’ll be here next time.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(banner()).toHaveTextContent(OFFLINE_MESSAGE);
+});
+
+
+// The server not answering is not the phone being offline (#15 review).
+it("says it can't reach TravelEase, never that the phone is offline, and dims nothing", async () => {
+  savePlan(42, { savedAt: nineFortyTwo(), complete: true });
+  open();
+  const savedRow = await screen.findByRole("link", { name: /Weekend/ });
+  const other = screen.getByRole("link", { name: /Tagaytay · Dec 26–27/ });
+  act(() => goUnreachable());
+  expect(banner()).toHaveTextContent(UNREACHABLE_MESSAGE);
+  expect(banner()).toHaveTextContent(
+    "Can’t reach TravelEase right now. Showing saved trips.",
+  );
+  expect(banner()).not.toHaveTextContent(/offline/i);
+  // The saved list stays, and a saved trip says how old its copy is.
+  expect(savedRow).toHaveTextContent("Saved today 9:42");
+  expect(other).not.toHaveTextContent(/Saved|Open online/);
+  // Nothing is dimmed: a request may fail, and says so if it does.
+  for (const control of [
+    savedRow,
+    other,
+    screen.getByRole("button", { name: "Delete Weekend" }),
+    screen.getByRole("link", { name: "New plan" }),
+    screen.getByRole("link", { name: /Generate trip/ }),
+  ])
+    expect(control).not.toHaveAttribute("aria-disabled");
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Delete Weekend" }));
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // Reached again: it says so without claiming the phone was offline.
+  act(() => goOnline());
+  expect(banner()).toHaveTextContent(REACHED_MESSAGE);
+  expect(banner()).not.toHaveTextContent(BACK_ONLINE_MESSAGE);
+  wait(BACK_ONLINE_MS);
+  wait(600);
+  expect(banner()).toBeEmptyDOMElement();
+});
+
+it("with the server unreachable and no trips on the phone, says they couldn't be loaded", async () => {
+  get.mockRejectedValue(new Error("Network Error"));
+  goUnreachable();
+  open();
+  const failure = await screen.findByRole("alert");
+  expect(failure).toHaveTextContent(
+    "Couldn’t load your trips. Try again in a moment.",
+  );
+  expect(failure).not.toHaveTextContent(/saved on this phone|offline/i);
+  const asked = listReads();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(listReads()).toBeGreaterThan(asked));
+});
+
+it("does nothing, and throws nothing, when the connection drops between the Delete question and the tap", async () => {
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Weekend" }));
+  // navigator.onLine can flip without an event: the write is what finds out.
+  loseConnectionQuietly();
+  expect(() =>
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" })),
+  ).not.toThrow();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(row(/Weekend/)).toBeInTheDocument();
+  expect(screen.queryByText(/Deleted/)).not.toBeInTheDocument();
+  // The screen now says why: the banner, and Delete dimmed with its reason.
+  expect(banner()).toHaveTextContent(OFFLINE_MESSAGE);
+  expect(
+    screen.getByRole("button", { name: "Delete Weekend" }),
+  ).toHaveAccessibleDescription("Needs a connection");
+  wait(20_000);
+  expect(remove).not.toHaveBeenCalled();
+});
+
+it("the list view offline dims Add activity for whoever may edit, instead of hiding it", async () => {
+  open("/trips/42/list");
+  const add = (await screen.findAllByRole("link", { name: "Add activity" }))[0];
+  expect(add).not.toHaveAttribute("aria-disabled");
+  act(() => goOffline());
+  expect(add).toHaveAttribute("aria-disabled", "true");
+  expect(add).toHaveAccessibleDescription("Needs a connection");
+  fireEvent.click(add);
+  expect(screen.getByRole("heading", { name: "Weekend" })).toBeVisible();
+  // The server not answering dims nothing.
+  act(() => goUnreachable());
+  expect(add).not.toHaveAttribute("aria-disabled");
+  expect(screen.queryByText("Needs a connection")).not.toBeInTheDocument();
 });

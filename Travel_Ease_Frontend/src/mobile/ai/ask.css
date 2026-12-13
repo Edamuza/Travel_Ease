@@ -70,6 +70,17 @@
 .te-ask [role="alert"] {
   color: var(--danger);
 }
+/* Offline: one calm line, never the alarm colour. */
+.te-ask .te-ask-note {
+  margin: 0 0 16px;
+}
+.te-ask .te-ask-note svg {
+  flex: none;
+  color: var(--quiet);
+}
+.te-ask-suggestions button[aria-disabled="true"] {
+  color: var(--quiet);
+}
 .te-ask-typing {
   color: var(--quiet);
   padding: 12px 0;

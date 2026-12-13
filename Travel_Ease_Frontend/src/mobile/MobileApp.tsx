@@ -3,6 +3,8 @@ import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-r
 import { Failure, Loading, Tabs } from "./components/Chrome";
 import { useDemoTraveler } from "./hooks/data";
 import Navigation from "./components/Navigation";
+import { OfflineBanner, isOfflineError } from "./components/Offline";
+import { useIsOffline, useIsServerUnreachable } from "./offline";
 import { TripToast } from "./components/TripSheets";
 import Explore from "./screens/Explore";
 import You from "./screens/You";
@@ -20,8 +22,15 @@ const Generate = lazy(() => import("./screens/Generate"));
 const TripPlanner = lazy(() => import("./planner/TripPlanner"));
 const NewTripFlow = lazy(() => import("./planner/NewTripFlow"));
 
+export const FIRST_LAUNCH_OFFLINE =
+  "Connect to the internet to set up TravelEase the first time. After that, saved trips work offline.";
+
 export default function MobileApp() {
+  // A Traveler restored from the phone keeps the app open even when the
+  // refresh of their session fails: saved trips do not wait on the server.
   const session = useDemoTraveler();
+  const offline = useIsOffline();
+  const unreachable = useIsServerUnreachable();
   const location = useLocation();
   const action = useNavigationType();
   useEffect(()=>{
@@ -31,13 +40,26 @@ export default function MobileApp() {
   },[]);
   return (
     <div className="te-app">
-      {session.isPending ? (
-        <Loading />
-      ) : session.isError ? (
-        <Failure retry={session.refetch}>
-          Can’t start TravelEase. Check your connection or try again when the
-          demo is available.
-        </Failure>
+      {/* Until a Traveler is known nothing is saved to speak of, so the
+          capsule leaves the explaining to the screen below. */}
+      <OfflineBanner quiet={!session.data} />
+      {!session.data ? (
+        session.isError ? (
+          // The first launch needs the server once; nothing is on the phone yet.
+          offline || isOfflineError(session.error) ? (
+            <Failure retry={session.refetch} offline>
+              {FIRST_LAUNCH_OFFLINE}
+            </Failure>
+          ) : (
+            <Failure retry={session.refetch}>
+              {unreachable
+                ? "Can’t reach TravelEase right now. Try again in a moment."
+                : "Can’t start TravelEase. Check your connection or try again when the demo is available."}
+            </Failure>
+          )
+        ) : (
+          <Loading />
+        )
       ) : (
         <>
           <Navigation path={location.pathname} pushed={!!location.state?.pushed} action={action}>

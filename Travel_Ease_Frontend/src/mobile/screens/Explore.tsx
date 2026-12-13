@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { LayoutGrid, MessageCircle, MapPin, Navigation, Search, Sparkles } from "lucide-react";
+import { LayoutGrid, MessageCircle, MapPin, Navigation, Search, Sparkles, WifiOff } from "lucide-react";
 import { BusinessLink, CategoryIcon } from "../components/Business";
 import { Screen, Failure, Loading } from "../components/Chrome";
 import { LastKnownLocation, LocationCard, OutsideNote, Spinner } from "../components/Location";
+import { NeedsConnection, needsConnection } from "../components/Offline";
 import { useDirectory } from "../hooks/data";
+import { useIsOffline, useIsServerUnreachable } from "../offline";
 import { NEAR_ME_LABEL, away, useNearMe } from "../hooks/nearMe";
 import { sortByDistance, useLocationTracking } from "../location";
 import { categories, groupCategory, categoryGroups } from "../domain";
@@ -13,6 +15,9 @@ export default function Explore() {
   const {state}=useLocation();
   const directory = useDirectory();
   const me = useNearMe();
+  const offline = useIsOffline();
+  const unreachable = useIsServerUnreachable();
+  const note = useId();
   const [params, setParams] = useSearchParams();
   const plan = params.get("plan"),
     date = params.get("date");
@@ -66,10 +71,12 @@ export default function Explore() {
             className="te-action te-glass"
             to="/generate"
             state={{ pushed: true }}
+            {...needsConnection(offline, note)}
           >
             <Sparkles aria-hidden="true" />
             <span>Generate trip</span>
           </Link>
+          {offline && <NeedsConnection id={note} hidden />}
           <Link className="te-action te-glass" to="/ask" aria-label="Ask TravelEase" state={{pushed:true}}>
             <MessageCircle aria-hidden="true"/>Ask
           </Link></div>
@@ -92,11 +99,16 @@ export default function Explore() {
           />
         </label>
       </div>
-      {directory.isPending ? (
+      {directory.isPending && !offline ? (
         <Loading />
-      ) : directory.isError ? (
-        <Failure retry={directory.refetch}>
-          Couldn’t load Tagaytay businesses. Check your connection.
+      ) : !directory.data ? (
+        // Offline a paused request never settles, so say what is missing.
+        <Failure retry={directory.refetch} offline={offline}>
+          {offline
+            ? "Places aren’t saved on this phone yet. Connect once and they’ll be here next time."
+            : unreachable
+              ? "Couldn’t load Tagaytay businesses. Try again in a moment."
+              : "Couldn’t load Tagaytay businesses. Check your connection."}
         </Failure>
       ) : (
         <>
@@ -149,6 +161,12 @@ export default function Explore() {
           )}
           {sorted && me.outside && <OutsideNote />}
           {sorted && me.stale && <LastKnownLocation />}
+          {offline && (
+            <p className="te-location-note">
+              <WifiOff aria-hidden="true" />
+              Showing places saved on this phone. Some photos may be missing.
+            </p>
+          )}
           <h2 aria-live="polite">
             {sorted
               ? filtered ? `${count}, nearest first` : "Nearest to you"

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BedDouble,
   Camera,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { categories, groupCategory, price, type Business } from "../domain";
+import { useIsOffline } from "../offline";
 
 export function CategoryIcon({ name }: { name: string }) {
   const Icon = {"Eat & drink":Utensils, Stay:BedDouble, Nature:Trees, Culture:Camera, Shopping:ShoppingBag, Wellness:Flower2, Services:MapPin}[groupCategory(name)];
@@ -22,13 +23,22 @@ export function Photo({
   category,
   alt = "",
   eager = false,
+  onFailed,
 }: {
   src?: string | null;
   category: string;
   alt?: string;
   eager?: boolean;
+  /** Told when the photo gives way to the category artwork, and when it is back. */
+  onFailed?: (failed: boolean) => void;
 }) {
   const [failed, setFailed] = useState<string>();
+  // A photo that failed offline keeps its category artwork until the
+  // connection is back, then gets one more try.
+  const offline = useIsOffline();
+  useEffect(() => {
+    if (!offline) setFailed(undefined);
+  }, [offline]);
   const image = !eager && src?.startsWith("https://images.unsplash.com/") ? src.replace(/([?&])w=\d+/,"$1w=300") : src;
   const hue = [...category].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
   return (
@@ -43,12 +53,16 @@ export function Photo({
           style={{ opacity: 0 }}
           onLoad={(e) => {
             e.currentTarget.style.opacity = "1";
+            onFailed?.(false);
           }}
           src={image ?? undefined}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
           decoding="async"
-          onError={() => setFailed(src)}
+          onError={() => {
+            setFailed(src);
+            onFailed?.(true);
+          }}
         />
       )}
     </span>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api, { businessApi, type AuthUser } from "../../services/api";
 import { endpoints } from "../../config/api";
 import type { Activity, Draft, Plan, TripRequest } from "../domain";
+import { assertOnline } from "../offline";
 import { useTripDeletion } from "./tripDeletion";
 
 const routes = endpoints.travelPlan;
@@ -16,8 +17,9 @@ export function useDemoTraveler() {
     staleTime: Infinity,
     networkMode: "always",
     queryFn: async () => {
-      // The interceptor must not attach a previous session to this anonymous POST.
-      localStorage.removeItem("token");
+      assertOnline("sign in");
+      // Keep any existing token in localStorage until the new one arrives so
+      // a failed refresh or concurrent restored request never loses auth.
       const { data } = await api.post<{ token: string; user: AuthUser }>(
         "/user/demo_login",
       );
@@ -126,6 +128,7 @@ export function useRenamePlan(id: number) {
   return useMutation({
     networkMode: "always",
     mutationFn: async (name: string) => {
+      assertOnline("rename trip");
       await api.put(routes.editPlan(id), { name });
       return name;
     },
@@ -156,13 +159,15 @@ export function useCreatePlan() {
       title: string;
       start_date: string;
       end_date: string;
-    }) =>
-      (
+    }) => {
+      assertOnline("create trip");
+      return (
         await api.post<Plan>(routes.createPlan, {
           ...body,
           location: "Tagaytay City",
         })
-      ).data,
+      ).data;
+    },
     onSuccess: () => cache.invalidateQueries({ queryKey: plansKey }),
   });
 }
@@ -170,8 +175,10 @@ export function useGenerate() {
   const cache = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: async (body: TripRequest) =>
-      (await api.post<Draft>(`${routes.base}/generate`, body)).data,
+    mutationFn: async (body: TripRequest) => {
+      assertOnline("generate itinerary");
+      return (await api.post<Draft>(`${routes.base}/generate`, body)).data;
+    },
     onSuccess: () => cache.invalidateQueries({ queryKey: plansKey }),
   });
 }
@@ -185,7 +192,10 @@ export function useAddActivity() {
       target_date: string;
       name: string;
       location: string;
-    }) => (await api.post<Activity>(routes.createActivity, body)).data,
+    }) => {
+      assertOnline("add stop");
+      return (await api.post<Activity>(routes.createActivity, body)).data;
+    },
     onSuccess: (_, body) =>
       cache.invalidateQueries({ queryKey: activitiesKey(body.travel_plan_id) }),
   });
@@ -194,8 +204,10 @@ export function useDeleteActivity(id: number) {
   const cache = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: (activityId: number) =>
-      api.delete(routes.deleteActivity(activityId)),
+    mutationFn: (activityId: number) => {
+      assertOnline("remove stop");
+      return api.delete(routes.deleteActivity(activityId));
+    },
     onSuccess: () =>
       Promise.all([
         cache.invalidateQueries({ queryKey: activitiesKey(id) }),

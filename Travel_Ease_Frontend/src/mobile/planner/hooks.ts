@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { endpoints } from "../../config/api";
 import api from "../../services/api";
+import { assertOnline } from "../offline";
 import {
   datePart,
   dayLabel,
@@ -218,6 +219,7 @@ export function usePlanDays(
         if (!sameOrder(ids, current)) paintOrder(ids);
         if (sameOrder(ids, entry.saved)) break;
         try {
+          assertOnline("reorder stops");
           await api.put(`${routes.byId(planId)}/order`, {
             date,
             activityIds: ids,
@@ -386,6 +388,7 @@ export function usePlanDays(
       targetDate: string;
       slot: SlotName;
     }) => {
+      assertOnline("add stop");
       const coords = businessCoords(input.business);
       const { data } = await api.post<PlannerActivity>(routes.createActivity, {
         travel_plan_id: planId,
@@ -421,7 +424,10 @@ export function usePlanDays(
     }: {
       activityId: number;
       notes: string;
-    }) => api.put(routes.editActivity(activityId), { notes }),
+    }) => {
+      assertOnline("update stop");
+      return api.put(routes.editActivity(activityId), { notes });
+    },
     onSuccess: (_, { activityId, notes }) => {
       const key = ["mobile", "activities", planId];
       client.setQueryData<PlannerActivity[]>(key, (prev = []) =>
@@ -435,6 +441,7 @@ export function usePlanDays(
   const deleteStop = useMutation({
     networkMode: "always",
     mutationFn: async (snapshot: DeletedStopSnapshot) => {
+      assertOnline("remove stop");
       await api.delete(routes.deleteActivity(snapshot.activity.activity_id));
       return snapshot;
     },
@@ -460,6 +467,7 @@ export function usePlanDays(
   const restoreStop = useMutation({
     networkMode: "always",
     mutationFn: async (snapshot: DeletedStopSnapshot) => {
+      assertOnline("restore stop");
       const { activity } = snapshot;
       const business = activity.business_id
         ? businessMap.get(activity.business_id)
@@ -556,6 +564,7 @@ export function useCreatePlannerTrip() {
       partySize: number;
       dailyBudgetPhp?: number | null;
     }) => {
+      assertOnline("create trip");
       const { data } = await api.post<PlannerPlan>(routes.createPlan, {
         title: input.title,
         location: "Tagaytay City",

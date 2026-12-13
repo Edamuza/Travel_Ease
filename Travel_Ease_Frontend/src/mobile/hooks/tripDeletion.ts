@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import api from "../../services/api";
 import { endpoints } from "../../config/api";
 import { planTitle, type Plan } from "../domain";
+import { assertOnline, evictPlanFromPersistedCache } from "../offline";
 
 // A deleted Travel Plan leaves the lists at once, but the request waits out the
 // Undo window. The window outlives the screen that started it, so the planner
@@ -55,6 +56,7 @@ function forget(client: QueryClient, id: number) {
   client.removeQueries({ queryKey: ["mobile", "plan", id] });
   client.removeQueries({ queryKey: ["mobile", "activities", id] });
   client.removeQueries({ queryKey: ["mobile", "role", id] });
+  void evictPlanFromPersistedCache(client, id);
   try {
     localStorage.removeItem(`te_planner_prefs_${id}`);
     if (localStorage.getItem("te-last-draft") === String(id))
@@ -65,6 +67,7 @@ function forget(client: QueryClient, id: number) {
 }
 
 export function deleteTripWithUndo(client: QueryClient, plan: Plan) {
+  assertOnline("delete trip");
   // One Undo at a time: starting another deletion settles the one before it.
   commitTripDeletion();
   const { id } = plan;
@@ -75,6 +78,7 @@ export function deleteTripWithUndo(client: QueryClient, plan: Plan) {
     const flight = { away: away() };
     flights.add(flight);
     try {
+      assertOnline("delete trip");
       await api.delete(endpoints.travelPlan.byId(id));
     } catch (error) {
       const status = (error as { response?: { status?: number } })?.response
